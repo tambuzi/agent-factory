@@ -1,0 +1,121 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 560" width="1200" height="560" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" role="img" aria-label="agent-factory: tasks from GitHub, Jira, a local inbox or a script flow through intake, route, spec, build, gate, review, approve and ship, built on agenticOS, graphskill and qa-review, on Claude Code or Kiro">
+<defs>
+<marker id="a-ink" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#59636e"/></marker>
+<marker id="a-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#cf222e"/></marker>
+<marker id="a-violet" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#7c3aed"/></marker>
+<marker id="a-green" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1a7f37"/></marker>
+<marker id="a-teal" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#0f766e"/></marker>
+<marker id="a-amber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#b45309"/></marker>
+</defs>
+<rect width="1200" height="560" rx="16" fill="#ffffff"/>
+<text x="24" y="36" font-size="11" font-weight="600" letter-spacing="1.4" fill="#59636e" text-anchor="start">TASKS</text>
+<text x="300" y="36" font-size="11" font-weight="600" letter-spacing="1.4" fill="#59636e" text-anchor="start">PIPELINE</text>
+<rect x="1010" y="25" width="16" height="12" rx="3" fill="#eef0ff" stroke="#6366f1" stroke-width="1.5"/>
+<text x="1032" y="35" font-size="11.5" font-weight="400" fill="#59636e" text-anchor="start">agent</text>
+<rect x="1090" y="25" width="16" height="12" rx="3" fill="#ffffff" stroke="#8c959f" stroke-width="1.5" stroke-dasharray="3 2"/>
+<text x="1112" y="35" font-size="11.5" font-weight="400" fill="#59636e" text-anchor="start">script</text>
+<rect x="24" y="56" width="200" height="78" rx="10" fill="#f6f8fa" stroke="#d0d7de"/>
+<text x="40" y="82" font-size="14" font-weight="600" fill="#1f2328" text-anchor="start">GitHub issues</text>
+<text x="40" y="102" font-size="12" font-weight="400" fill="#6366f1" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">gh:12</text>
+<text x="40" y="120" font-size="11.5" font-weight="400" fill="#59636e" text-anchor="start">label it factory</text>
+<path d="M224,95 L242,95" fill="none" stroke="#59636e" stroke-width="1.6" marker-end="url(#a-ink)"/>
+<rect x="24" y="148" width="200" height="78" rx="10" fill="#f6f8fa" stroke="#d0d7de"/>
+<text x="40" y="174" font-size="14" font-weight="600" fill="#1f2328" text-anchor="start">Jira</text>
+<text x="40" y="194" font-size="12" font-weight="400" fill="#6366f1" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">jira:KG-123</text>
+<text x="40" y="212" font-size="11.5" font-weight="400" fill="#59636e" text-anchor="start">Atlassian MCP · courier</text>
+<path d="M224,187 L242,187" fill="none" stroke="#59636e" stroke-width="1.6" marker-end="url(#a-ink)"/>
+<rect x="24" y="240" width="200" height="78" rx="10" fill="#f6f8fa" stroke="#d0d7de"/>
+<text x="40" y="266" font-size="14" font-weight="600" fill="#1f2328" text-anchor="start">Local inbox</text>
+<text x="40" y="286" font-size="12" font-weight="400" fill="#6366f1" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">local:slug</text>
+<text x="40" y="304" font-size="11.5" font-weight="400" fill="#59636e" text-anchor="start">chat · web form · Kiro spec</text>
+<path d="M224,279 L242,279" fill="none" stroke="#59636e" stroke-width="1.6" marker-end="url(#a-ink)"/>
+<rect x="24" y="332" width="200" height="78" rx="10" fill="#f6f8fa" stroke="#d0d7de"/>
+<text x="40" y="358" font-size="14" font-weight="600" fill="#1f2328" text-anchor="start">Your script</text>
+<text x="40" y="378" font-size="12" font-weight="400" fill="#6366f1" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">cmd:ref</text>
+<text x="40" y="396" font-size="11.5" font-weight="400" fill="#59636e" text-anchor="start">Linear, Trello, Slack…</text>
+<path d="M224,371 L242,371" fill="none" stroke="#59636e" stroke-width="1.6" marker-end="url(#a-ink)"/>
+<rect x="244" y="56" width="34" height="354" rx="10" fill="#f0f1f3" stroke="#d0d7de"/>
+<text transform="translate(266,233) rotate(-90)" font-size="11" font-weight="600" letter-spacing="2" fill="#59636e" text-anchor="middle">ONE QUEUE</text>
+<path d="M278,128 L298,128" fill="none" stroke="#59636e" stroke-width="1.6" marker-end="url(#a-ink)"/>
+<rect x="300" y="96" width="96" height="64" rx="10" fill="#eef0ff" stroke="#6366f1" stroke-width="1.5"/>
+<text x="348.0" y="123" font-size="14" font-weight="600" fill="#1f2328" text-anchor="middle">Intake</text>
+<text x="348.0" y="142" font-size="11" font-weight="400" fill="#59636e" text-anchor="middle">Fable · triage</text>
+<path d="M397,128 L409,128" fill="none" stroke="#59636e" stroke-width="1.6" marker-end="url(#a-ink)"/>
+<rect x="411" y="96" width="96" height="64" rx="10" fill="#ffffff" stroke="#8c959f" stroke-width="1.5" stroke-dasharray="5 3"/>
+<text x="459.0" y="123" font-size="14" font-weight="600" fill="#1f2328" text-anchor="middle">Route</text>
+<text x="459.0" y="142" font-size="11" font-weight="400" fill="#59636e" text-anchor="middle">picks reviewers</text>
+<path d="M508,128 L520,128" fill="none" stroke="#59636e" stroke-width="1.6" marker-end="url(#a-ink)"/>
+<rect x="522" y="96" width="96" height="64" rx="10" fill="#eef0ff" stroke="#6366f1" stroke-width="1.5"/>
+<text x="570.0" y="123" font-size="14" font-weight="600" fill="#1f2328" text-anchor="middle">Spec</text>
+<text x="570.0" y="142" font-size="11" font-weight="400" fill="#59636e" text-anchor="middle">spec + Gherkin</text>
+<path d="M619,128 L631,128" fill="none" stroke="#59636e" stroke-width="1.6" marker-end="url(#a-ink)"/>
+<rect x="633" y="96" width="96" height="64" rx="10" fill="#eef0ff" stroke="#6366f1" stroke-width="1.5"/>
+<text x="681.0" y="123" font-size="14" font-weight="600" fill="#1f2328" text-anchor="middle">Build</text>
+<text x="681.0" y="142" font-size="11" font-weight="400" fill="#59636e" text-anchor="middle">commits · PR</text>
+<path d="M730,128 L742,128" fill="none" stroke="#59636e" stroke-width="1.6" marker-end="url(#a-ink)"/>
+<rect x="744" y="96" width="96" height="64" rx="10" fill="#ffffff" stroke="#8c959f" stroke-width="1.5" stroke-dasharray="5 3"/>
+<text x="792.0" y="123" font-size="14" font-weight="600" fill="#1f2328" text-anchor="middle">Gate</text>
+<text x="792.0" y="142" font-size="11" font-weight="400" fill="#59636e" text-anchor="middle">checks · QA</text>
+<path d="M841,128 L853,128" fill="none" stroke="#59636e" stroke-width="1.6" marker-end="url(#a-ink)"/>
+<rect x="855" y="96" width="96" height="64" rx="10" fill="#eef0ff" stroke="#6366f1" stroke-width="1.5"/>
+<text x="903.0" y="123" font-size="14" font-weight="600" fill="#1f2328" text-anchor="middle">Review</text>
+<text x="903.0" y="142" font-size="11" font-weight="400" fill="#59636e" text-anchor="middle">parallel lenses</text>
+<path d="M952,128 L964,128" fill="none" stroke="#59636e" stroke-width="1.6" marker-end="url(#a-ink)"/>
+<rect x="966" y="96" width="96" height="64" rx="10" fill="#eef0ff" stroke="#6366f1" stroke-width="1.5"/>
+<text x="1014.0" y="123" font-size="14" font-weight="600" fill="#1f2328" text-anchor="middle">Approve</text>
+<text x="1014.0" y="142" font-size="11" font-weight="400" fill="#59636e" text-anchor="middle">or escalate</text>
+<path d="M1063,128 L1075,128" fill="none" stroke="#59636e" stroke-width="1.6" marker-end="url(#a-ink)"/>
+<rect x="1077" y="96" width="96" height="64" rx="10" fill="#ffffff" stroke="#8c959f" stroke-width="1.5" stroke-dasharray="5 3"/>
+<text x="1125.0" y="123" font-size="14" font-weight="600" fill="#1f2328" text-anchor="middle">Ship</text>
+<text x="1125.0" y="142" font-size="11" font-weight="400" fill="#59636e" text-anchor="middle">merge | ready</text>
+<path d="M792.0,96 L792.0,74 L691.0,74 L691.0,94" fill="none" stroke="#cf222e" stroke-width="1.6" marker-end="url(#a-red)"/>
+<text x="741.5" y="68" font-size="11" font-weight="600" fill="#cf222e" text-anchor="middle">FAIL → next round</text>
+<path d="M903.0,96 L903.0,52 L671.0,52 L671.0,94" fill="none" stroke="#cf222e" stroke-width="1.6" marker-end="url(#a-red)"/>
+<text x="792.0" y="46" font-size="11" font-weight="600" fill="#cf222e" text-anchor="middle">CHANGES → next round</text>
+<text x="415" y="186" font-size="11" font-weight="400" fill="#59636e" text-anchor="start" font-style="italic">↳ intake may ask or reject</text>
+<text x="970" y="186" font-size="11" font-weight="400" fill="#59636e" text-anchor="start" font-style="italic">↳ or a human decides</text>
+<path d="M1125.0,160 L1125.0,206" fill="none" stroke="#59636e" stroke-width="1.6" marker-end="url(#a-ink)"/>
+<rect x="1010" y="208" width="166" height="50" rx="10" fill="#e8f6ec" stroke="#1a7f37" stroke-width="1.5"/>
+<text x="1093" y="230" font-size="14" font-weight="700" fill="#1a7f37" text-anchor="middle">Pull request</text>
+<text x="1093" y="247" font-size="11" font-weight="400" fill="#59636e" text-anchor="middle">linked to its task</text>
+<path d="M1093,258 L1093,290" fill="none" stroke="#59636e" stroke-width="1.6" marker-end="url(#a-ink)"/>
+<rect x="1010" y="292" width="166" height="62" rx="10" fill="#eef0ff" stroke="#6366f1" stroke-width="1.5"/>
+<text x="1093" y="318" font-size="14" font-weight="600" fill="#1f2328" text-anchor="middle">Learn</text>
+<text x="1093" y="337" font-size="11" font-weight="400" fill="#59636e" text-anchor="middle">retro → lessons</text>
+<rect x="300" y="290" width="218" height="100" rx="10" fill="#f3edff" stroke="#7c3aed" stroke-opacity="0.55"/>
+<rect x="300" y="290" width="5" height="100" rx="2.5" fill="#7c3aed"/>
+<text x="320" y="318" font-size="15" font-weight="700" fill="#7c3aed" text-anchor="start">agenticOS</text>
+<text x="320" y="340" font-size="12" font-weight="400" fill="#1f2328" text-anchor="start">team memory &amp; lessons</text>
+<text x="320" y="360" font-size="11.5" font-weight="400" fill="#59636e" text-anchor="start">context.md for every agent</text>
+<rect x="536" y="290" width="218" height="100" rx="10" fill="#e7f6f3" stroke="#0f766e" stroke-opacity="0.55"/>
+<rect x="536" y="290" width="5" height="100" rx="2.5" fill="#0f766e"/>
+<text x="556" y="318" font-size="15" font-weight="700" fill="#0f766e" text-anchor="start">graphskill</text>
+<text x="556" y="340" font-size="12" font-weight="400" fill="#1f2328" text-anchor="start">code knowledge graph</text>
+<text x="556" y="360" font-size="11.5" font-weight="400" fill="#59636e" text-anchor="start">repo map · callers · index</text>
+<rect x="772" y="290" width="218" height="100" rx="10" fill="#fff4e3" stroke="#b45309" stroke-opacity="0.55"/>
+<rect x="772" y="290" width="5" height="100" rx="2.5" fill="#b45309"/>
+<text x="792" y="318" font-size="15" font-weight="700" fill="#b45309" text-anchor="start">qa-review</text>
+<text x="792" y="340" font-size="12" font-weight="400" fill="#1f2328" text-anchor="start">deterministic QA</text>
+<text x="792" y="360" font-size="11.5" font-weight="400" fill="#59636e" text-anchor="start">gate verdict · review packet</text>
+<path d="M440,290 L370.0,162" fill="none" stroke="#7c3aed" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#a-violet)"/>
+<path d="M600,290 L588.0,162" fill="none" stroke="#0f766e" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#a-teal)"/>
+<path d="M690,290 L681.0,162" fill="none" stroke="#0f766e" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#a-teal)"/>
+<path d="M836,290 L792.0,162" fill="none" stroke="#b45309" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#a-amber)"/>
+<path d="M930,290 L903.0,162" fill="none" stroke="#b45309" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#a-amber)"/>
+<text x="300" y="278" font-size="11" font-weight="600" letter-spacing="1.4" fill="#59636e" text-anchor="start">TEAM TOOLS</text>
+<path d="M1093,354 L1093,428 L409,428 L409,392" fill="none" stroke="#7c3aed" stroke-width="1.6" marker-end="url(#a-violet)"/>
+<text x="751" y="421" font-size="11.5" font-weight="600" fill="#7c3aed" text-anchor="middle">lessons flow back into every next job</text>
+<text x="24" y="478" font-size="11" font-weight="600" letter-spacing="1.4" fill="#59636e" text-anchor="start">RUNS ON</text>
+<rect x="24" y="490" width="291" height="46" rx="23" fill="#f6f8fa" stroke="#d0d7de"/>
+<text x="46" y="518" font-size="13.5" font-weight="600" fill="#1f2328" text-anchor="start">Claude Code</text>
+<text x="150" y="518" font-size="11.5" font-weight="400" fill="#59636e" text-anchor="start">/factory run · subagents</text>
+<rect x="331" y="490" width="269" height="46" rx="23" fill="#f6f8fa" stroke="#d0d7de"/>
+<text x="353" y="518" font-size="13.5" font-weight="600" fill="#1f2328" text-anchor="start">Kiro</text>
+<text x="399" y="518" font-size="11.5" font-weight="400" fill="#59636e" text-anchor="start">factory/bin/run --runtime kiro</text>
+<rect x="616" y="490" width="278" height="46" rx="23" fill="#f6f8fa" stroke="#d0d7de"/>
+<text x="638" y="518" font-size="13.5" font-weight="600" fill="#1f2328" text-anchor="start">Headless</text>
+<text x="717" y="518" font-size="11.5" font-weight="400" fill="#59636e" text-anchor="start">cron · CI · either runtime</text>
+<rect x="910" y="490" width="266" height="46" rx="23" fill="#f6f8fa" stroke="#d0d7de"/>
+<text x="932" y="518" font-size="13.5" font-weight="600" fill="#1f2328" text-anchor="start">Web view</text>
+<text x="1012" y="518" font-size="11.5" font-weight="400" fill="#59636e" text-anchor="start">board · queue · New task</text>
+</svg>

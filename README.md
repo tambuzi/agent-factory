@@ -3,34 +3,34 @@
 An agent factory for **Claude Code** and **Kiro**. Send it a task (a GitHub issue,
 a Jira ticket, a line in chat, a Kiro spec, the web form), run the factory, and agents
 decide whether it's worth building, write a spec, build it, gate it with your checks
-and **qa-review**, review it, and open a PR linked to the task. Every job starts with the team's memory from **agenticOS** and
-a map of the code from **graphskill**, and every job that needed correcting teaches
-the next one.
+and **qa-review**, review it, and open a PR linked to the task. Every job starts with
+the team's memory from **agenticOS** and a map of the code from **graphskill**, and
+every job that needed correcting teaches the next one.
 
-## The loop
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/factory-dark.svg">
+    <img alt="Tasks from GitHub, Jira, a local inbox or your own script enter one queue, then flow through Intake, Route, Spec, Build, Gate, Review, Approve and Ship to a pull request linked to the task. Gate failures and review changes loop back to Build. agenticOS feeds memory and lessons to intake, graphskill feeds the code graph to spec and build, and qa-review feeds the gate and the reviewers. After each job, Learn sends lessons back into agenticOS. It runs on Claude Code, Kiro, headless or from the web view." src="docs/assets/factory-light.svg" width="100%">
+  </picture>
+</p>
 
-```
-task: GitHub issue · Jira ticket · local inbox · your command      (labeled / queued for the factory)
-   │  job create: issue.md (quoted data) + context.md (agenticOS memory & lessons, graphskill map)
-   ▼
-intake (fable) ── NEEDS-INFO → asks on the task, waits for the author
-   │              REJECT     → says why, removes the label
-   ▼ ACCEPT, maybe rescoped; rates risk + surfaces
-route (script)    reviewers, models and runtime (claude | kiro) per role, from config.json
-   ▼
-spec-writer → spec.md (criteria as a list and as Gherkin)
-   ▼
-builder → commits, pushes, draft PR linked to the task   (inner loop: checks.sh + qa-review quick)
-   ▼          ▲
-gate ─FAIL────┤  checks.sh + protected paths + qa-review verdict; graphskill indexes the branch
-   ▼ PASS     │
-reviewers ─CHANGES┘  code (+ blast radius from the qa-review packet), security, ux, ui,
-   ▼ all PASS        qa (independent breaker), routed by risk and surfaces
-approver ── APPROVE  → sync with base, gate again → merge (auto_merge) or `ready` for you
-         └─ ESCALATE → PR ready, task marked needs-human
-   ▼
-learn → retro.md → learner saves lessons to agenticOS memory and graphskill notes
-```
+## How a task flows
+
+1. **A task arrives** from any source and lands in one queue. The factory writes `issue.md`
+   (the task, quoted as data) and `context.md` (team memory and lessons from agenticOS,
+   a code map from graphskill).
+2. **Intake** (Fable) decides: build it (maybe rescoped), ask the author a question on
+   the task, or reject it. It rates risk and surfaces, and a script **routes** the
+   reviewers, their models and each role's runtime.
+3. **Spec** writes testable acceptance criteria. **Build** implements them in its own
+   worktree and opens a draft PR linked to the task.
+4. **Gate**, a script, runs your checks, refuses changes to the factory's own files,
+   and asks qa-review for a verdict. A failure goes straight back to Build.
+5. **Review** runs the routed lenses in parallel (code, security, UX, UI, and a QA
+   breaker), starting from qa-review's packet. Any CHANGES start another round.
+6. **Approve** merges what it's sure of (or marks it ready for you) and escalates the
+   rest with a specific question. **Learn** turns the job's corrections into lessons
+   for the next one.
 
 ## Sending tasks
 
@@ -140,6 +140,7 @@ template/                         copied into a project
   .kiro/steering/factory.md       the Kiro entry point (#factory)
 tests/                            fake gh, fake agent runtime, real git: the whole pipeline
 docs/PLAN.md                      the implementation plan
+docs/assets/diagram.py            draws the README diagram (light + dark SVG)
 DESIGN.md                         how it works and why
 ```
 
