@@ -11,8 +11,8 @@ on the team's three tools.
 | Tool | Source | Installed state (2026-12-06) | Role in the factory |
 |---|---|---|---|
 | **agenticOS** (`aos`) | `~/Desktop/Projects/agenticOS` | Works (`~/.agenticos/venv`) | Memory, rules and lessons in each job's `context.md`. The learner writes lessons back. |
-| **graphskill** | `~/Desktop/Projects/graphSkill` | Desktop venv broken (iCloud). The older `~/Projects/graphSkill/.venv` works, and the installer falls back to it. | Repo map, worktree indexing, MCP navigation, `annotate` notes |
-| **qa-review** | `~/Projects/qa-review` | Not installed | Part of the gate verdict. The review packet feeds reviewers, and `reviewer-qa` is the breaker. |
+| **graphskill** | `~/Desktop/Projects/graphSkill` | Works: reinstalled to `~/.graphskill/venv`, on PATH | Repo map, worktree indexing, MCP navigation, `annotate` notes |
+| **qa-review** | `~/Projects/qa-review` | Works: installed to `~/.qa-review/venv`, on PATH | Part of the gate verdict. The review packet feeds reviewers, and `reviewer-qa` is the breaker. |
 
 All three are optional at run time. `factory/bin/doctor` reports them.
 
@@ -73,13 +73,13 @@ task (gh / jira / local / cmd, labeled or queued)
 | Installer: off-PATH tool detection, `--jira` MCP wiring | Done |
 | Tests: 39 passing on Python 3.9 (fake gh, fake runtime, fake Jira MCP and REST) | Done |
 | Push to github.com/tambuzi/agent-factory | Done |
+| Live run on Knowledge-Graph issue #332 (Claude runtime) | Done: PR #333 approved in one round, merged by a human; $1.60, 11 min |
+| Fixes from the live run: salvage/nudge agents that skip their file; installer keeps existing labels; code reviewer clears qa-review flags | Done |
 
 ## Next, for the team
 
-1. **Reinstall graphskill** from the Desktop repo into a venv outside iCloud. **Install qa-review.**
-2. **Pilot on Knowledge-Graph.**
-   - Run `agent-factory install ~/Projects/Knowledge-Graph --wire --labels --jira <site>`.
-   - Put PHPUnit, PHPStan and the pnpm build in `checks.sh`, and set `sources.jira.jql`.
+1. **Merge `agent-factory` into Knowledge-Graph's `main`**, then set `base_branch` back to `main`.
+2. **Report to qa-review:** its shell rule flags every JavaScript template literal with `${` (false positive).
 3. **Sign in to the Atlassian MCP** in Claude Code (`/mcp`) or Kiro, then run `factory/bin/sources sync`.
 
 ## Known risks

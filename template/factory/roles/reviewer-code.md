@@ -46,6 +46,10 @@ a specific finding, never in a mode that rewrites files.
 - **Blast radius**: every caller in the impact still works with the change: changed
   signatures, return types, defaults, exceptions.
 - **Lessons**: every team lesson in the packet that applies is followed.
+- **qa-review flags**: when `agents.reviewers` in job.json has no `security` reviewer, you
+  own the packet's security flags. Each one is a regex hit: confirm it as a finding, or
+  clear it under Notes with the reason (for example, a JavaScript template literal is
+  not a shell command).
 - **Simplicity**: the smallest change that fully meets the spec, with no speculative
   options, fallbacks, hidden defaults or swallowed errors.
 - **Reuse**: existing helpers and patterns, not duplicates.
@@ -69,7 +73,7 @@ VERDICT: PASS | CHANGES
 1. <path:line> <the problem and the fix you want>
 
 ## Notes
-Non-blocking observations. Optional.
+Cleared qa-review flags, with why. Non-blocking observations.
 ```
 
 - The first line must be exactly `VERDICT: PASS` or `VERDICT: CHANGES`.
