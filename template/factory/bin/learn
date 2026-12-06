@@ -1,0 +1,62 @@
+#!/usr/bin/env python3
+"""Write a finished job's retro and say whether the learner should run.
+
+Usage:
+  learn <job>            write retro.md; prints `LEARN: yes` when the job had corrections
+  learn <job> --capture  also queue the builder's Claude transcript for agenticOS's own learner
+  learn <job> --store    after the learner: keep learn.md's lessons locally when agenticOS is off
+
+Run it when a job reaches merged, ready, needs-human or rejected (after a build).
+On `LEARN: yes`, run the `learner` agent for the job.
+"""
+
+import json
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+
+from factory_core import integrations, learn  # noqa: E402
+from factory_core.common import JOBS, header, section  # noqa: E402
+from factory_core.jobs import transcripts_dir  # noqa: E402
+
+
+def main(argv):
+    if not argv or argv[0] in {"-h", "--help"}:
+        print(__doc__.strip())
+        return
+    job_id = argv[0]
+    if job_id.isdigit():
+        found = [p.parent.name for p in JOBS.glob("*/job.json") if json.loads(p.read_text())["issue"] == int(job_id)]
+        if not found:
+            print(f"learn: no job for issue #{job_id}", file=sys.stderr)
+            sys.exit(1)
+        job_id = found[0]
+    job = json.loads((JOBS / job_id / "job.json").read_text())
+    if "--store" in argv:
+        lmd = JOBS / job_id / "learn.md"
+        if not lmd.exists():
+            print("learn: no learn.md yet", file=sys.stderr)
+            sys.exit(1)
+        lessons = section(lmd, "Lessons") or ""
+        if lessons and not integrations.available("agenticos"):
+            learn.append_local_lessons(job_id, lessons)
+            print(f"STORED: local ({integrations.LESSONS_FALLBACK.name})")
+        else:
+            print("STORED: " + ("agenticOS" if lessons else "nothing"))
+        return
+    path = learn.retro(job)
+    n = int(header(path).get("CORRECTIONS", "0"))
+    if "--capture" in argv:
+        needle = f"Job folder: {JOBS / job_id}/"
+        for t in transcripts_dir().glob("*/subagents/agent-*.jsonl"):
+            try:
+                if needle in t.open().readline() and "Build round" in t.open().readline():
+                    print(integrations.aos_capture(t))
+            except OSError:
+                continue
+    print(f"LEARN: {'yes' if n else 'no'} ({n} correction{'s' if n != 1 else ''}; {path.name})")
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

@@ -1,0 +1,141 @@
+# Design
+
+How agent-factory works and why. Three ideas run through it: scripts own state while
+agents judge and files are the record; one definition of each agent runs on two
+runtimes; and the factory builds on the team's tools instead of re-implementing them,
+closing the learning loop through them.
+
+## Pieces
+
+| Piece | File | Job |
+|---|---|---|
+| Sources | `factory_core/sources/` | Where tasks come from and where the factory answers: GitHub, Jira, local inbox, a command. The label is the trust boundary. |
+| Roles | `factory/roles/*.md` | One runtime-neutral source per agent: frontmatter (model, abstract tools, MCP servers) + instructions. |
+| Renderer | `factory/bin/render` | Roles → `.claude/agents/<role>.md` and `.kiro/agents/factory-<role>.json`. `--check` catches hand edits. |
+| Orchestrators | `.claude/skills/factory/SKILL.md`, `factory/bin/run` | Same pipeline: the skill inside a Claude Code session, the driver headless on either runtime. Neither writes state. |
+| Runtime adapters | `factory_core/runtimes.py`, `factory/bin/agent` | One agent, headless: `claude -p --agent` or `kiro-cli chat --agent`. Records cost and the builder's session. |
+| State | `factory/jobs/<id>/` | `job.json` plus every agent's file. Gitignored. |
+| Spine | `factory/bin/job`, `gate`, `route`, `learn` | Deterministic. `job` is the only writer of `job.json` and refuses illegal moves. |
+| Integrations | `factory_core/integrations.py` | graphskill, agenticOS, qa-review: detected, optional, never fatal unless required. |
+| Exit | the PR | Merging it is the approval. |
+
+## Task sources
+
+Every source implements the same small interface: `list_ready`, `fetch`, `comment`
+(as the factory), `reply` (relaying the author), `mark` (started, needs-info,
+needs-human, approved, rejected, done), `pr_link` and `pr_title_prefix`. Jobs carry a
+source-qualified key (`gh:12`, `jira:KG-1`, `local:x`, `cmd:y`); everything after
+intake is the same for all of them, and code always leaves as a GitHub PR.
+
+**Why adapters in the factory, not a bridge into GitHub.** Mirroring Jira tickets
+into GitHub issues would need no factory change, but every task would exist twice and
+intake's questions would land where Jira users never look. With adapters each team
+keeps its conversation in the tool it already uses.
+
+**Jira over MCP needs a courier.** The scripts are deterministic and run without a
+model; MCP tools are only callable by an agent, and the Atlassian server needs an
+interactive sign-in. So the Jira adapter's `mcp` transport never calls Jira: it reads
+tickets from a cache (`factory/jobs/_sources/jira/`) and appends what it wants said or
+changed to an outbox. The `courier` agent (Haiku, read + shell + the Atlassian MCP)
+gets a work order from `factory/bin/sources brief`, delivers each op verbatim, acks
+it, reads the JQL results and watched tickets, and hands them back to
+`factory/bin/sources import`, which validates keys, fields and the queue label before
+caching. The courier decides nothing, and an injected ticket can't make itself a task.
+The `rest` transport does the same through the REST API for headless runs.
+
+**The local inbox is the chat-and-web source.** `job submit`, the dashboard form and
+Kiro specs (`--kiro-spec`) write `factory/inbox/<slug>.md`. It is gitignored and
+written only by the operator, so it is trusted like a labeled issue.
+
+**A command source covers the long tail.** Anything scriptable (Linear, Trello, a
+Slack bot) plugs in as `<cmd> list | fetch | comment | reply | mark`.
+
+## Stages
+
+`intake → spec → build → gate → review → approve → merging → (merged | ready)`, with
+`needs-info`, `needs-human` and `rejected` on the side. `ready` is new: an approved PR
+waiting for a human merge when `auto_merge` is off. The legal moves are `TRANSITIONS`
+in `factory_core/jobs.py`.
+
+## Decisions
+
+**One role file, two runtimes.** Claude Code subagents and Kiro CLI agents describe the
+same thing in different formats: a prompt, a model, a tool list, MCP servers. Writing
+each role twice guarantees drift. Roles use four abstract tools (`read`, `write`,
+`edit`, `shell`) and three MCP servers; the renderer maps them (`edit` → `Edit, Write` /
+`write`; `shell` → `Bash` / `shell`; `graphskill` → `mcp__graphskill` / `@graphskill`).
+Rendered files are committed so both tools find them, and protected so a branch can't
+rewrite the agents judging it.
+
+**The orchestration is code as well as a skill.** A skill only runs inside a
+Claude Code session. Kiro has no equivalent of background subagents that a
+prompt can rely on, and a cron job or CI runner has no session at all. `factory/bin/run`
+is the skill's pipeline as a Python loop over the same scripts, with jobs in threads
+and reviewers in parallel. The skill stays the better experience in Claude Code
+(live, conversational); the driver is the portable one.
+
+**Runtime per role.** `config.json` `runtime` picks claude or kiro per role, and
+`route` records it in the job. The Claude Code skill spawns Claude roles as subagents
+and Kiro roles through `factory/bin/agent` in background Bash, so a team can, for
+example, orchestrate in Claude Code and build with Kiro.
+
+**Kiro runs worktree agents from the worktree.** `kiro-cli chat --resume` continues
+the last session in the working directory. Running the builder from its worktree makes
+"resume" mean "this job's builder". Claude records an explicit session id instead.
+
+**Build on the tools, don't copy them.**
+
+- *graphskill* already answers "who calls this" exactly. The factory puts its repo map
+  in each job's context, indexes each worktree so impact analysis sees the branch, and
+  gives every role its MCP tools. Reviewers use `callers` for blast radius, the
+  security reviewer traces taint with `callers`/`callees`, the learner `annotate`s
+  gotchas so the next agent sees them in `notes_for`.
+- *agenticOS* already holds the team's memory, rules and scored lessons. The factory
+  snapshots `aos context` into `context.md` once per job (cheap, runtime-neutral, and
+  the same for every agent of the job) and writes lessons back through `memory_add`.
+  Org-wide lessons go to the agenticOS inbox, where a human approves them.
+- *qa-review* already turns a diff into a deterministic verdict and a review packet.
+  The gate runs it after `checks.sh`; a `block` fails the gate. Its packet (diff,
+  impact, security flags, uncovered changes, agenticOS lessons) is every reviewer's
+  starting point, so reviewers spend tokens on judgment, not on re-deriving context.
+  The default mode `rules` (`--no-checks`) adds security rules and impact without
+  running the tests twice; `quick`/`full` add its own test selection and e2e/API runs.
+
+**The QA reviewer is a breaker.** qa-review's main lesson is that nobody grades their
+own work. `reviewer-qa` gets the spec's Gherkin criteria and the impact, writes attack
+tests in the job folder (never on the branch), and reports reproduced bugs. It is routed
+for high risk and UI changes.
+
+**Learning is a step, not a hope.** Every job that needed a correction (gate failure,
+review CHANGES, human feedback, escalation) gets a `retro.md` written by a script from
+its files, and a cheap `learner` turns repeatable patterns into at most three
+trigger/action lessons. They land in agenticOS project memory, which the next job's
+`context.md` includes. Without agenticOS they go to `factory/jobs/_lessons.md`, which
+`context.md` includes too. `learn --capture` also queues the builder's Claude
+transcript for agenticOS's own session learner.
+
+**Safer by default.** `auto_merge` is off: the approver's APPROVE syncs, re-gates and
+marks the PR ready and labeled, and a human merges. Turn it on per project once the
+factory has earned it.
+
+**Protected paths cover the factory.** The gate fails any branch that modifies the
+checks, the config, the scripts, the roles or the rendered agents. Tests are not
+protected; the code reviewer fails weakened tests instead.
+
+## Cost
+
+Headless runs record each agent's cost in `costs.jsonl` (Claude's JSON result carries
+it; Kiro reports none). Subagents spawned by the skill are priced from Claude Code's
+transcripts. Both are API-equivalent figures.
+
+## Known limits
+
+- Kiro CLI flags (`--agent`, `--model`, `--resume`, `--no-interactive`) and the agent
+  JSON follow agenticOS's Kiro adapter. They were not run against a live `kiro-cli`.
+- The Claude subagent `tools:` field lists MCP servers as `mcp__<server>`. If Claude
+  Code ignores server-level names there, those roles lose the graph tools, not the
+  pipeline.
+- qa-review finds graphskill through the project's `.mcp.json` first, which points at
+  the main checkout. For impact on the branch's own graph, set
+  `integrations: {graphskill: "<graphskill command>"}` in `.qa-review.yaml` (INSTALL.md).
+- The transcript cost format is not a documented Claude Code interface.

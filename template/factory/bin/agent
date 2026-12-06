@@ -1,0 +1,131 @@
+#!/usr/bin/env python3
+"""Run one factory agent for one job, headless, on the runtime routed for its role.
+
+Usage:
+  agent <job> <role> [--note TEXT] [--fresh]
+  agent - courier --note "Source: jira."     sync a task source over MCP (no job)
+
+<role> is intake, spec-writer, builder, reviewer-<r>, approver or learner. The prompt
+is the job header plus what the role needs this round (round, port, PR); --note adds
+the orchestrator's message (what this build round is for). The builder resumes its
+last session unless --fresh. Prints the agent's one-line reply; exit 1 if it failed.
+
+The /factory skill in Claude Code spawns Claude roles as subagents and uses this only
+for roles routed to Kiro; `factory/bin/run` uses it for every role.
+"""
+
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+
+from factory_core import runtimes  # noqa: E402
+from factory_core.common import BIN, JOBS, REPO, Refused, job_header, port_for, runtime_for  # noqa: E402
+from factory_core.render import load_roles  # noqa: E402
+
+PORT_OFFSET = {"builder": 0, "reviewer-ux": 1, "reviewer-ui": 2, "reviewer-qa": 3}
+
+
+def die(msg):
+    print(f"agent: {msg}", file=sys.stderr)
+    sys.exit(2)
+
+
+def resolve(arg):
+    if arg.isdigit() or ":" in arg:
+        key = f"gh:{arg}" if arg.isdigit() else arg
+        for d in sorted(JOBS.iterdir()) if JOBS.exists() else []:
+            p = d / "job.json"
+            if p.exists() and json.loads(p.read_text())["issue"] == key:
+                return json.loads(p.read_text())
+        die(f"no job for task {key}")
+    p = JOBS / arg / "job.json"
+    if not p.exists():
+        die(f"no job {arg}")
+    return json.loads(p.read_text())
+
+
+def prompt_for(job, role, note):
+    parts = [job_header(job)]
+    n = job["round"]
+    if role == "builder":
+        parts.append(f"Build round {n}. Port: {port_for(job['id'], PORT_OFFSET['builder'])}.")
+        parts.append(f'PR title prefix: "{job.get("pr_title_prefix", "")}". PR body first line: "{job.get("pr_link", "")}".')
+    elif role.startswith("reviewer-"):
+        parts.append(f"Review round {n}.")
+        if role in PORT_OFFSET:
+            parts.append(f"Port: {port_for(job['id'], PORT_OFFSET[role])}.")
+    elif role == "approver":
+        parts.append(f"PR: #{job['pr']}. Final round: {n}.")
+    elif role == "learner":
+        parts.append(f"Retro: {JOBS / job['id'] / 'retro.md'}.")
+    if note:
+        parts.append(note)
+    return " ".join(parts)
+
+
+def model_for(job, role):
+    if role.startswith("reviewer-"):
+        return ((job.get("agents") or {}).get("reviewers") or {}).get(role[len("reviewer-"):])
+    roles = load_roles()
+    return roles[role].model if role in roles else None
+
+
+def main(argv):
+    if len(argv) < 2 or argv[0] in {"-h", "--help"}:
+        print(__doc__.strip())
+        return
+    note = argv[argv.index("--note") + 1] if "--note" in argv else ""
+    if argv[0] == "-":
+        return courier(argv[1], note)
+    job, role = resolve(argv[0]), argv[1]
+    fresh = "--fresh" in argv
+    if role not in load_roles():
+        die(f"no role {role!r} in factory/roles/")
+    runtime = runtime_for(role, job)
+    worktree = Path(job["worktree"])
+    # Kiro resumes "the last session in this directory", so worktree roles run from the worktree.
+    cwd = worktree if runtime == "kiro" and worktree.exists() else REPO
+    session = (job.get("sessions") or {}).get(role) or {}
+    resume = role == "builder" and not fresh and session.get("runtime") == runtime and bool(session.get("id"))
+    if runtime == "kiro" and role == "builder" and job["round"] > 1 and not fresh:
+        resume = True
+    try:
+        res = runtimes.invoke(role, prompt_for(job, role, note), job_folder=JOBS / job["id"], cwd=cwd,
+                              model=model_for(job, role), runtime=runtime,
+                              session_id=session.get("id") if resume else None, resume=resume)
+    except Refused as e:
+        die(str(e))
+    job_bin = str(BIN / "job")
+    if res.session_id and role == "builder":
+        subprocess.run([job_bin, "session", job["id"], role, res.runtime, res.session_id], capture_output=True)
+    subprocess.run([job_bin, "cost", job["id"], json.dumps({
+        "role": role, "runtime": res.runtime, "model": res.model, "round": job["round"],
+        "cost_usd": res.cost_usd, "exit": res.exit_code})], capture_output=True)
+    print(res.reply or f"(no reply; exit {res.exit_code})")
+    sys.exit(0 if res.exit_code == 0 else 1)
+
+
+def courier(role, note):
+    """A source sync over MCP: no job, no worktree; cost goes to the source's folder."""
+    if role != "courier":
+        die("only the courier runs without a job")
+    folder = JOBS / "_sources"
+    folder.mkdir(parents=True, exist_ok=True)
+    prompt = f"Courier run. Main checkout: {REPO}. Job folder: {folder}/. {note}".strip()
+    try:
+        res = runtimes.invoke(role, prompt, job_folder=folder, cwd=REPO, model=model_for({}, role),
+                              runtime=runtime_for(role))
+    except Refused as e:
+        die(str(e))
+    with (folder / "costs.jsonl").open("a") as f:
+        f.write(json.dumps({"role": role, "runtime": res.runtime, "cost_usd": res.cost_usd, "exit": res.exit_code}) + "\n")
+    print(res.reply or f"(no reply; exit {res.exit_code})")
+    sys.exit(0 if res.exit_code == 0 else 1)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

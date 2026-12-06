@@ -1,0 +1,148 @@
+#!/usr/bin/env python3
+"""The deterministic gate: is the job's branch fit to review?
+
+Usage:
+  gate <job-id>            write round-N/checks.md; exit 0 on PASS, 1 on FAIL
+  gate <job-id> --merge    same, as round-N/merge-checks.md (job merge runs it)
+  gate --hook              builder Stop hook (Claude Code): run the checks once, exit 2 on failure
+
+PASS needs all three:
+  1. the main checkout's factory/checks.sh exits 0 in the worktree (a branch can't
+     change the checks it is judged by);
+  2. no existing file under config.json `protected_paths` was modified or deleted;
+  3. qa-review (when installed) doesn't return a failing verdict. Its report and its
+     review packet are saved next to checks.md for the reviewers.
+"""
+
+import fnmatch
+import json
+import sys
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+
+from factory_core import integrations  # noqa: E402
+from factory_core.common import CONFIG, FACTORY, JOBS, Refused, run, write_atomic  # noqa: E402
+
+CHECKS = FACTORY / "checks.sh"
+TAIL = 80
+
+
+def die(msg):
+    print(f"gate: {msg}", file=sys.stderr)
+    sys.exit(2)
+
+
+def git(worktree, *args):
+    res = run(["git", *args], cwd=Path(worktree), check=False)
+    if res.returncode != 0:
+        die(f"`git {' '.join(args)}` failed: {res.stderr.strip()}")
+    return res.stdout
+
+
+def protected_changes(worktree):
+    diff = git(worktree, "diff", "--name-status", f"origin/{CONFIG.get('base_branch', 'main')}...HEAD")
+    hits = []
+    for line in diff.splitlines():
+        status, *paths = line.split("\t")
+        if status.startswith("A"):
+            continue
+        old = paths[0]
+        if any(fnmatch.fnmatch(old, p) for p in CONFIG.get("protected_paths", [])):
+            hits.append(f"{status[0]} {old}")
+    return hits
+
+
+def run_checks(worktree):
+    start = time.monotonic()
+    res = run(["bash", str(CHECKS)], cwd=Path(worktree), check=False)
+    return res.returncode, res.stdout + res.stderr, int(time.monotonic() - start)
+
+
+def gate(job_id, merge):
+    job = json.loads((JOBS / job_id / "job.json").read_text())
+    worktree = job["worktree"]
+    if job["round"] < 1:
+        die(f"{job_id} hasn't started a build round")
+    round_dir = JOBS / job_id / f"round-{job['round']}"
+    round_dir.mkdir(parents=True, exist_ok=True)
+    commit = git(worktree, "rev-parse", "HEAD").strip()
+    protected = protected_changes(worktree)
+    code, log, seconds = run_checks(worktree)
+    name = "merge-checks" if merge else "checks"
+    write_atomic(round_dir / f"{name}.log", log)
+
+    graph_note = integrations.index(Path(worktree))
+    qa = integrations.qa_run(Path(worktree), f"origin/{CONFIG.get('base_branch', 'main')}")
+    if qa is not None:
+        prefix = "merge-" if merge else ""
+        write_atomic(round_dir / f"{prefix}qa-report.md", qa.report_md or qa.note)
+        if qa.packet_md:
+            write_atomic(round_dir / f"{prefix}qa-packet.md", qa.packet_md)
+    qa_ok = qa is None or qa.ok
+    qa_label = "off" if qa is None else qa.verdict
+
+    verdict = "PASS" if code == 0 and not protected and qa_ok else "FAIL"
+    tail = "\n".join(log.rstrip().splitlines()[-TAIL:])
+    summary = [
+        f"checks.sh {'passed' if code == 0 else f'failed with exit {code}'} in {seconds}s",
+        f"Protected paths: {'changed: ' + ', '.join(protected) if protected else 'none changed'}",
+        f"qa-review: {qa_label}" + (f" ({'; '.join(qa.reasons[:3])})" if qa and qa.reasons else ""),
+        f"Commit {commit[:7]}" + (", synced with the latest base before merging" if merge else ""),
+    ]
+    qa_section = ("qa-review is not installed or is disabled in config.json." if qa is None else
+                  f"Verdict: {qa.verdict}. {qa.note}\n\n"
+                  + "\n".join(f"- {r}" for r in qa.reasons)
+                  + f"\n\nFull report: {'merge-' if merge else ''}qa-report.md. "
+                    f"Review packet: {'merge-' if merge else ''}qa-packet.md.")
+    write_atomic(round_dir / f"{name}.md",
+                 f"GATE: {verdict}\nCOMMIT: {commit}\nQA: {qa_label}\n\n"
+                 "## Summary\n" + "\n".join(f"- {s}" for s in summary) + "\n\n"
+                 "## Protected paths\n" + ("\n".join(f"- {p}" for p in protected) if protected else "None changed.")
+                 + f"\n\n## qa-review\n{qa_section}\n\n## Code graph\n{graph_note}\n"
+                 + f"\n## checks.sh\nExit {code} in {seconds}s. Last {TAIL} lines of {name}.log:\n\n```\n{tail}\n```\n")
+    print(f"GATE: {verdict} ({job_id} round {job['round']}, checks.sh exit {code} in {seconds}s, qa-review {qa_label}"
+          + (f", protected paths changed: {', '.join(protected)}" if protected else "") + ")")
+    sys.exit(0 if verdict == "PASS" else 1)
+
+
+def hook():
+    """Claude Code Stop hook on the builder: one nudge, the gate still decides."""
+    event = json.load(sys.stdin)
+    if event.get("stop_hook_active"):
+        sys.exit(0)
+    path = event.get("agent_transcript_path") or event.get("transcript_path")
+    if not path:
+        sys.exit(0)
+    with open(Path(path).expanduser()) as f:
+        content = json.loads(f.readline()).get("message", {}).get("content", "")
+    prompt = content if isinstance(content, str) else " ".join(b.get("text", "") for b in content if isinstance(b, dict))
+    if "Job: " not in prompt:
+        sys.exit(0)
+    job_id = prompt.split("Job: ", 1)[1].split(".", 1)[0]
+    job = json.loads((JOBS / job_id / "job.json").read_text())
+    code, log, _ = run_checks(job["worktree"])
+    if code != 0:
+        tail = "\n".join(log.rstrip().splitlines()[-40:])
+        print(f"factory/checks.sh fails in your worktree (exit {code}). The gate will reject this build. "
+              f"Fix it, or write STATUS: BLOCKED in build.md if you can't.\n\n{tail}", file=sys.stderr)
+        sys.exit(2)
+
+
+def main(argv):
+    try:
+        if argv == ["--hook"]:
+            hook()
+        elif len(argv) == 1 and not argv[0].startswith("-"):
+            gate(argv[0], merge=False)
+        elif len(argv) == 2 and argv[1] == "--merge":
+            gate(argv[0], merge=True)
+        else:
+            die(__doc__.strip())
+    except Refused as e:
+        die(str(e))
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

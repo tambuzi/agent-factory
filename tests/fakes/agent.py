@@ -1,0 +1,132 @@
+#!/usr/bin/env python3
+"""A fake factory agent: does each role's job deterministically, steered by $FAKE_SCENARIO.
+
+Called by factory_core.runtimes as `agent.py <role> <prompt>` with FACTORY_JOB_FOLDER set.
+
+Scenario keys (all optional):
+  intake: ACCEPT | NEEDS-INFO | REJECT        risk, surfaces
+  gate_fail_rounds: [1]                       builder leaves a `fail-gate` file in these rounds
+  protected_rounds: [1]                       builder edits factory/config.json in these rounds
+  blocked: true                               builder writes STATUS: BLOCKED
+  reviews: {"code": {"1": "CHANGES"}}         verdict per reviewer per round (default PASS)
+  decision: APPROVE | ESCALATE
+"""
+
+import json
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+role, prompt = sys.argv[1], sys.argv[2]
+job = Path(os.environ["FACTORY_JOB_FOLDER"])
+sc = json.loads(Path(os.environ["FAKE_SCENARIO"]).read_text()) if os.environ.get("FAKE_SCENARIO") else {}
+with open(job / "agent-calls.log", "a") as f:
+    f.write(f"{role}\t{prompt}\n")
+
+
+def field(name):
+    m = re.search(rf"{name}: (\S+?)\.(?: |$)", prompt)
+    return m.group(1) if m else None
+
+
+def git(*args):
+    subprocess.run(["git", *args], cwd=field("Worktree"), check=True, capture_output=True, text=True)
+
+
+def rnd(word):
+    m = re.search(rf"{word} round (\d+)", prompt)
+    return int(m.group(1)) if m else 0
+
+
+if role == "intake":
+    d = sc.get("intake", "ACCEPT")
+    (job / "intake.md").write_text(
+        f"DECISION: {d}\nRISK: {sc.get('risk', 'low')}\nSURFACES: {sc.get('surfaces', 'none')}\nRESCOPED: no\n\n"
+        "## Summary\n- fake intake\n\n## Scope\nAdd feature.txt.\n\n## Why\nIt is a test.\n"
+        + ("\n## Questions\n1. Which colour?\n" if d == "NEEDS-INFO" else ""))
+    print(f"DECISION: {d}")
+elif role == "spec-writer":
+    (job / "spec.md").write_text("# Add feature\n\n> Issue #1\n\n## Summary\n- fake spec\n\n"
+                                 "## Acceptance criteria\n1. feature.txt exists: `test -f feature.txt`\n")
+    print("SPEC: Add feature")
+elif role == "builder":
+    n = rnd("Build")
+    wt, branch = Path(field("Worktree")), field("Branch")
+    if sc.get("blocked"):
+        (job / "build.md").write_text("STATUS: BLOCKED\n\n## Blocked\nThe spec needs a product decision.\n")
+        print("STATUS: BLOCKED")
+        sys.exit(0)
+    (wt / "feature.txt").write_text(f"round {n}\n")
+    paths = ["feature.txt"]
+    fail = wt / "fail-gate"
+    if n in sc.get("gate_fail_rounds", []):
+        fail.write_text("x\n")
+        paths.append("fail-gate")
+    elif fail.exists():
+        git("rm", "-q", "fail-gate")
+    cfg = wt / "factory" / "config.json"
+    if n in sc.get("protected_rounds", []):
+        cfg.write_text(cfg.read_text() + "\n")
+        paths.append("factory/config.json")
+    elif cfg.exists():
+        git("checkout", "-q", f"origin/{field('Base').split('/', 1)[1]}", "--", "factory/config.json")
+        paths.append("factory/config.json")
+    git("add", *paths)
+    git("commit", "-q", "-m", f"round {n}", "--allow-empty")
+    git("push", "-q", "-u", "origin", branch)
+    has_pr = subprocess.run(["gh", "pr", "view", branch], capture_output=True).returncode == 0
+    if not has_pr:
+        prefix = re.search(r'PR title prefix: "(.*?)"\.', prompt).group(1)
+        link = re.search(r'PR body first line: "(.*?)"\.', prompt).group(1)
+        subprocess.run(["gh", "pr", "create", "--draft", "--base", "main", "--head", branch,
+                        "--title", prefix + "Add feature", "--body", link], check=True, capture_output=True)
+    (job / "build.md").write_text(f"STATUS: READY\n\n# Build\n\n## Summary\n- round {n}\n")
+    print("STATUS: READY")
+elif role.startswith("reviewer-"):
+    r, n = role[len("reviewer-"):], rnd("Review")
+    v = sc.get("reviews", {}).get(r, {}).get(str(n), "PASS")
+    (job / f"round-{n}").mkdir(exist_ok=True)
+    (job / f"round-{n}" / f"review-{r}.md").write_text(
+        f"VERDICT: {v}\n\n## Summary\n- fake {r}\n\n## Findings\n"
+        + ("1. feature.txt:1 needs a newline at the end\n" if v == "CHANGES" else "None.\n"))
+    print(f"VERDICT: {v}")
+elif role == "approver":
+    d = sc.get("decision", "APPROVE")
+    (job / "decision.md").write_text(f"{d}\n\n## Summary\n- fake approver\n\n## Why\nLooks right.\n")
+    print(d)
+elif role == "courier":
+    # Play the Atlassian MCP: deliver the outbox into a fake Jira (a JSON file), then read it back.
+    main = re.search(r"Main checkout: (\S+?)\.(?: |$)", prompt).group(1)
+    src = re.search(r"Source: (\w+)\.", prompt).group(1)
+    store = Path(os.environ["FAKE_JIRA"])
+    jira = json.loads(store.read_text())
+    brief = json.loads(subprocess.run([f"{main}/factory/bin/sources", "brief", src], capture_output=True,
+                                      text=True, check=True).stdout)
+    for op in brief["ops"]:
+        t = jira[op["key"]]
+        if op["op"] == "comment":
+            t["comments"].append({"author": "factory-bot", "body": op["body"], "created": "2026-01-01T00:00:00Z"})
+        elif op["op"] == "labels":
+            t["labels"] = [l for l in t["labels"] if l not in op["remove"]] + op["add"]
+        elif op["op"] == "transition":
+            t["status"] = op["to"]
+        subprocess.run([f"{main}/factory/bin/sources", "ack", src, str(op["id"])], check=True, capture_output=True)
+    store.write_text(json.dumps(jira))
+    ready = [k for k, t in jira.items() if "factory" in t["labels"] and t.get("status") != "Done"]
+    keys = sorted(set(ready) | set(brief["watch"]))
+    tickets = [{"key": k, "title": jira[k]["title"], "body": jira[k]["body"], "author": jira[k]["author"],
+                "url": f"https://jira.test/browse/{k}",
+                "status_category": "done" if jira[k].get("status") == "Done" else "new",
+                "labels": jira[k]["labels"], "comments": jira[k]["comments"]} for k in keys]
+    subprocess.run([f"{main}/factory/bin/sources", "import", src, "-"], check=True, capture_output=True,
+                   text=True, input=json.dumps({"ready": ready, "tickets": tickets}))
+    print(f"SYNCED: {len(brief['ops'])} ops delivered, {len(tickets)} tickets read")
+elif role == "learner":
+    (job / "learn.md").write_text("LEARNED: 1\n\n## Summary\n- one lesson\n\n## Lessons\n"
+                                  "- When editing feature.txt: end it with a newline (from: code review)\n")
+    print("LEARNED: 1")
+else:
+    print(f"unknown role {role}", file=sys.stderr)
+    sys.exit(1)

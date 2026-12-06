@@ -1,0 +1,105 @@
+#!/usr/bin/env python3
+"""The only writer of factory/jobs/<job-id>/job.json.
+
+Usage:
+  job queue                         every source's ready tasks: action task job stage note
+  job create <task>                 new job for a queued task; prints the job id
+  job submit --title T [--kiro-spec NAME]   add a task to the local inbox (body on stdin); prints its key
+  job answer <task>                 relay the author's answer to a needs-info question (stdin)
+  job advance <job> <stage>         move a job to <stage>, or refuse
+  job merge <job>                   APPROVE → sync with the base, gate, then merge (auto_merge) or ready
+  job feedback <job>                needs-human|ready → build, with your feedback (stdin)
+  job reject <job>                  a waiting job → rejected, with your reason (stdin)
+  job agents <job> <json>           record the routed agent set (called by factory/bin/route)
+  job session <job> <role> <runtime> <id>   remember an agent session to resume (factory/bin/agent)
+  job cost <job> <json>             append one headless agent run's cost (factory/bin/agent)
+  job sync <job>                    refresh reviews, gate, qa and cost from the job's files
+  job show <job>                    print job.json
+  job summary [<job>...]            table of jobs: issue, stage, PR, cost, time
+
+<task> is a source key: gh:12 (or just 12), jira:KG-123, local:<slug>, cmd:<ref>.
+<job> is a job id (004-dark-mode) or a task key.
+"""
+
+import json
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+
+from factory_core import jobs as J  # noqa: E402
+from factory_core import sources  # noqa: E402
+from factory_core.common import Refused  # noqa: E402
+
+
+def die(msg):
+    print(f"job: {msg}", file=sys.stderr)
+    sys.exit(1)
+
+
+def main(argv):
+    if not argv or argv[0] in {"-h", "--help"}:
+        print(__doc__.strip())
+        return
+    cmd, args = argv[0], argv[1:]
+    try:
+        if cmd == "queue" and not args:
+            for row in J.queue():
+                print("\t".join(str(c) for c in row))
+        elif cmd == "create" and len(args) == 1:
+            print(J.create(args[0]))
+        elif cmd == "submit":
+            local = sources.get("local")
+            if "local" not in sources.enabled():
+                die("the local source is disabled in config.json")
+            if "--kiro-spec" in args:
+                title, body = local.kiro_spec(args[args.index("--kiro-spec") + 1])
+                title = args[args.index("--title") + 1] if "--title" in args else title
+            else:
+                if "--title" not in args:
+                    die("job submit needs --title (and the task on stdin)")
+                title, body = args[args.index("--title") + 1], sys.stdin.read()
+            if not body.strip():
+                die("the task is empty")
+            print("local:" + local.submit(title, body))
+        elif cmd == "answer" and len(args) == 1:
+            text = sys.stdin.read()
+            if not text.strip():
+                die("no answer on stdin")
+            src, ref = sources.for_key(args[0])
+            src.reply(ref, text.strip())
+            print(f"{sources.normalize(args[0])}: answer posted")
+        elif cmd == "advance" and len(args) == 2:
+            job = J.advance(J.sync(J.resolve(args[0])), args[1])
+            J.save(J.sync(job))
+            print(f"{job['id']}: {job['stage']} (round {job['round']})")
+        elif cmd == "merge" and len(args) == 1:
+            print(J.merge(J.resolve(args[0])))
+        elif cmd == "feedback" and len(args) == 1:
+            print(J.feedback(J.resolve(args[0]), sys.stdin.read()))
+        elif cmd == "reject" and len(args) == 1:
+            print(J.reject(J.resolve(args[0]), sys.stdin.read()))
+        elif cmd == "agents" and len(args) == 2:
+            J.set_agents(J.sync(J.resolve(args[0])), args[1])
+        elif cmd == "session" and len(args) == 4:
+            J.set_session(J.resolve(args[0]), args[1], args[2], args[3])
+        elif cmd == "cost" and len(args) == 2:
+            J.record_cost(J.resolve(args[0]), json.loads(args[1]))
+        elif cmd == "sync" and len(args) == 1:
+            job = J.sync(J.resolve(args[0]))
+            J.save(job)
+            reviews = " ".join(f"{k}:{v}" for k, v in job["reviews"].items())
+            print(f"{job['id']}: {job['stage']} round {job['round']} gate {job['gate'] or '-'} "
+                  f"qa {job.get('qa') or '-'} {reviews}".rstrip())
+        elif cmd == "show" and len(args) == 1:
+            print(json.dumps(J.resolve(args[0]), indent=2))
+        elif cmd == "summary":
+            print(J.summary(args))
+        else:
+            die(f"bad arguments: {' '.join(argv)}\n\n{__doc__.strip()}")
+    except Refused as e:
+        die(str(e))
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

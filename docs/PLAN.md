@@ -1,0 +1,90 @@
+# agent-factory: implementation plan (rev. 3)
+
+## Goal
+
+An agent factory that turns tasks into reviewed pull requests, runs on **Claude Code
+and Kiro**, takes tasks from **GitHub, Jira, a local inbox or any script**, and builds
+on the team's three tools.
+
+## The team's tools
+
+| Tool | Source | Installed state (2026-12-06) | Role in the factory |
+|---|---|---|---|
+| **agenticOS** (`aos`) | `~/Desktop/Projects/agenticOS` | Works (`~/.agenticos/venv`) | Memory, rules and lessons in each job's `context.md`. The learner writes lessons back. |
+| **graphskill** | `~/Desktop/Projects/graphSkill` | Desktop venv broken (iCloud). The older `~/Projects/graphSkill/.venv` works, and the installer falls back to it. | Repo map, worktree indexing, MCP navigation, `annotate` notes |
+| **qa-review** | `~/Projects/qa-review` | Not installed | Part of the gate verdict. The review packet feeds reviewers, and `reviewer-qa` is the breaker. |
+
+All three are optional at run time. `factory/bin/doctor` reports them.
+
+## Principles
+
+- **Scripts own state and side effects.** `job` is the only writer of `job.json` and refuses illegal moves.
+- **Agents judge.** Each reads files, writes exactly one file, and replies with one line.
+- **Files are the record, so runs resume.**
+- **A deterministic gate runs before any review and before merge.** Protected paths cover the factory itself.
+- **One role file, rendered for both runtimes.**
+- **Every task source feeds one queue.** Code always leaves as a GitHub PR.
+
+## Pipeline
+
+```
+task (gh / jira / local / cmd, labeled or queued)
+  → job create        issue.md + context.md (aos context, graphskill map, local lessons)
+  → intake (fable)    ACCEPT | NEEDS-INFO | REJECT, risk + surfaces; answered on the task
+  → route (script)    reviewers + models + runtime per role
+  → worktree          factory/<id> from origin/<base>; graphskill index
+  → spec-writer       spec.md, criteria as a list and as Gherkin
+  → builder           commits, PR linked to the task, build.md (qa-review quick inner loop)
+  → gate (script)     checks.sh + protected paths + qa-review
+  → reviewers         code / security / ux / ui / qa in parallel, from qa-packet.md
+  → approver          APPROVE | ESCALATE
+  → merge (script)    sync, gate again, then merge (auto_merge) or ready
+  → learn             retro.md → learner → aos memory / graphskill notes / local lessons
+```
+
+## Task sources
+
+| Key | Adapter | Transport |
+|---|---|---|
+| `gh:12` | GitHub issues | `gh` CLI |
+| `jira:KG-123` | Jira | `mcp`: cache + outbox carried by the `courier` agent over the Atlassian MCP. `rest`: API token. |
+| `local:<slug>` | `factory/inbox/` | files (`job submit`, dashboard form, `--kiro-spec`) |
+| `cmd:<ref>` | your script | `list / fetch / comment / reply / mark` |
+
+**Design choice.** The adapters live inside the factory rather than in a bridge that mirrors tickets into GitHub, so each team keeps its conversation where it already works.
+
+**Jira over MCP needs a courier.** The scripts can't call MCP, so the `courier` agent carries Jira traffic both ways. `factory/bin/sources import` validates what the courier hands back, and the queue label stays the trust boundary.
+
+## Ways to run and to send work
+
+- **Claude Code:** `/factory run`. Kiro-routed roles run through `factory/bin/agent`.
+- **Headless:** `factory/bin/run --runtime claude|kiro [--task KEY]`.
+- **Kiro chat:** `#factory` steering. It submits tasks and runs the driver.
+- **Web view:** `factory/bin/dashboard` shows the board, the queue across sources and a New task form.
+  It listens on 127.0.0.1 only and refuses cross-site posts.
+
+## Status
+
+| Step | State |
+|---|---|
+| Core lib, scripts, ten roles plus courier, skill, steering | Done |
+| Task sources: github, jira (mcp + rest), local, command | Done |
+| Dashboard server with task form | Done |
+| Installer: off-PATH tool detection, `--jira` MCP wiring | Done |
+| Tests: 39 passing on Python 3.9 (fake gh, fake runtime, fake Jira MCP and REST) | Done |
+| Push to github.com/tambuzi/agent-factory | Done |
+
+## Next, for the team
+
+1. **Reinstall graphskill** from the Desktop repo into a venv outside iCloud. **Install qa-review.**
+2. **Pilot on Knowledge-Graph.**
+   - Run `agent-factory install ~/Projects/Knowledge-Graph --wire --labels --jira <site>`.
+   - Put PHPUnit, PHPStan and the pnpm build in `checks.sh`, and set `sources.jira.jql`.
+3. **Sign in to the Atlassian MCP** in Claude Code (`/mcp`) or Kiro, then run `factory/bin/sources sync`.
+
+## Known risks
+
+- Kiro CLI flags and agent JSON have not been verified against a live `kiro-cli`, which isn't installed here.
+- Atlassian MCP tool names vary by version. The courier is told the operations, not hard-coded tool names.
+- Claude subagent `tools:` with `mcp__<server>` entries is unverified.
+- Headless runs pre-approve each role's tools. Run them on a machine you trust.

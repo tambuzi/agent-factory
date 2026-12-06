@@ -1,0 +1,13 @@
+[project]
+name = "agent-factory"
+version = "0.1.0"
+description = "An issue-driven agent factory for Claude Code and Kiro, built on graphskill, agenticOS and qa-review."
+requires-python = ">=3.9"
+license = { text = "GPL-3.0-or-later" }
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["tests"]

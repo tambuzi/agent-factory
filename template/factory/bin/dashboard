@@ -1,0 +1,102 @@
+#!/usr/bin/env python3
+"""The factory's web view: the job board, the task queue across every source, and a
+form to send the factory a new task (it lands in the local inbox).
+
+Usage:
+  dashboard [--port 8765]        then open http://127.0.0.1:8765/
+
+Listens on 127.0.0.1 only. Writes need the `X-Factory: 1` header and a same-origin
+request, so other web pages open in your browser can't post tasks to it.
+"""
+
+import json
+import subprocess
+import sys
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+
+from factory_core import sources  # noqa: E402
+from factory_core.common import BIN, CONFIG, FACTORY, Refused  # noqa: E402
+
+MAX_BODY = 200_000
+
+
+class Handler(SimpleHTTPRequestHandler):
+    def log_message(self, fmt, *args):  # quiet
+        pass
+
+    def _json(self, code, obj):
+        data = json.dumps(obj).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self):
+        path = self.path.split("?", 1)[0]
+        if path in ("/", ""):
+            self.path = "/dashboard.html"
+        elif path == "/api/queue":
+            res = subprocess.run([str(BIN / "job"), "queue"], capture_output=True, text=True)
+            if res.returncode != 0:
+                return self._json(502, {"error": res.stderr.strip()})
+            rows = [dict(zip(("action", "task", "job", "stage", "note"), l.split("\t")))
+                    for l in res.stdout.splitlines() if l.strip()]
+            return self._json(200, {"rows": rows})
+        elif path == "/api/info":
+            return self._json(200, {"sources": sources.enabled(),
+                                    "local": "local" in sources.enabled(),
+                                    "runtime": CONFIG.get("runtime", {}).get("default", "claude")})
+        elif path.startswith("/api/"):
+            return self._json(404, {"error": "no such endpoint"})
+        return super().do_GET()
+
+    def _same_origin(self):
+        host = self.headers.get("Host", "")
+        origin = self.headers.get("Origin")
+        return self.headers.get("X-Factory") == "1" and (origin is None or origin.split("://", 1)[-1] == host)
+
+    def do_POST(self):
+        if self.path != "/api/tasks":
+            return self._json(404, {"error": "no such endpoint"})
+        if not self._same_origin():
+            return self._json(403, {"error": "cross-origin or missing X-Factory header"})
+        if "local" not in sources.enabled():
+            return self._json(409, {"error": "the local source is disabled in config.json"})
+        length = int(self.headers.get("Content-Length") or 0)
+        if length <= 0 or length > MAX_BODY:
+            return self._json(413, {"error": "empty or too large"})
+        try:
+            data = json.loads(self.rfile.read(length))
+            title, body = str(data.get("title", "")).strip(), str(data.get("body", "")).strip()
+        except (ValueError, AttributeError):
+            return self._json(400, {"error": "expected JSON {title, body}"})
+        if not title or not body:
+            return self._json(400, {"error": "title and body are required"})
+        try:
+            ref = sources.get("local").submit(title[:200], body)
+        except Refused as e:
+            return self._json(400, {"error": str(e)})
+        return self._json(201, {"task": f"local:{ref}"})
+
+
+def main(argv):
+    if "-h" in argv or "--help" in argv:
+        print(__doc__.strip())
+        return
+    port = int(argv[argv.index("--port") + 1]) if "--port" in argv else 8765
+    server = ThreadingHTTPServer(("127.0.0.1", port), partial(Handler, directory=str(FACTORY)))
+    print(f"factory dashboard: http://127.0.0.1:{port}/  (Ctrl-C to stop)", flush=True)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

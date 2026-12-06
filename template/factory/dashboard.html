@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent Factory</title>
+<style>
+  :root {
+    --bg: #f7f7f5; --card: #ffffff; --ink: #1d1d1b; --muted: #6b6b66; --line: #e3e3de;
+    --pass: #1f7a4d; --fail: #b3261e; --warn: #a15c00; --info: #2f5bb7; --chip: #f0f0eb;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #141413; --card: #1f1f1d; --ink: #ecece8; --muted: #9a9a93; --line: #33332f;
+            --pass: #5fc28e; --fail: #f08a80; --warn: #e3a64b; --info: #8fb0f5; --chip: #2a2a27; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 14px/1.45 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { padding: 20px 16px 8px; max-width: 1200px; margin: 0 auto; display: flex;
+           justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+  h1 { font-size: 20px; margin: 0; }
+  .muted { color: var(--muted); }
+  main { max-width: 1200px; margin: 0 auto; padding: 8px 16px 40px; display: grid; gap: 16px;
+         grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); }
+  .col h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 8px 0; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px;
+          margin-bottom: 10px; cursor: pointer; }
+  .card:hover { border-color: var(--muted); }
+  .title { font-weight: 600; margin: 2px 0 6px; }
+  .meta { display: flex; gap: 8px; flex-wrap: wrap; font-size: 12px; color: var(--muted); }
+  .chips { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 8px; }
+  .chip { background: var(--chip); border-radius: 999px; padding: 1px 8px; font-size: 12px; }
+  .PASS, .pass, .APPROVE { color: var(--pass); } .FAIL, .CHANGES, .block, .ESCALATE { color: var(--fail); }
+  .warn, .pending { color: var(--warn); } .off { color: var(--muted); }
+  dialog { width: min(960px, 100% - 32px); max-height: 90vh; border: 1px solid var(--line); border-radius: 12px;
+           background: var(--card); color: var(--ink); padding: 0; }
+  dialog::backdrop { background: rgb(0 0 0 / .45); }
+  .dlg-head { position: sticky; top: 0; background: var(--card); padding: 12px 16px; border-bottom: 1px solid var(--line);
+              display: flex; justify-content: space-between; gap: 8px; }
+  .files { display: flex; gap: 6px; flex-wrap: wrap; padding: 10px 16px; border-bottom: 1px solid var(--line); }
+  .files button { border: 1px solid var(--line); background: var(--chip); color: var(--ink); border-radius: 6px;
+                  padding: 3px 8px; font-size: 12px; cursor: pointer; }
+  .files button[aria-pressed="true"] { border-color: var(--info); color: var(--info); }
+  pre { margin: 0; padding: 16px; white-space: pre-wrap; word-break: break-word;
+        font: 12.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
+  a { color: var(--info); }
+  .close { border: 0; background: none; color: var(--ink); font-size: 20px; cursor: pointer; }
+  .panel { max-width: 1200px; margin: 0 auto; padding: 0 16px; }
+  .tasks { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; }
+  .tasks table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .tasks td, .tasks th { text-align: left; padding: 5px 6px; border-top: 1px solid var(--line); vertical-align: top; }
+  .tasks th { border-top: 0; color: var(--muted); font-weight: 500; }
+  .tasks .scroll { overflow-x: auto; }
+  .src { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .new, .error { color: var(--info); } .resume { color: var(--pass); } .wait, .hold { color: var(--warn); }
+  .btn { border: 1px solid var(--info); background: none; color: var(--info); border-radius: 8px; padding: 5px 12px;
+         font: inherit; cursor: pointer; }
+  form.newtask { display: grid; gap: 10px; padding: 16px; }
+  form.newtask input, form.newtask textarea { width: 100%; font: inherit; color: var(--ink); background: var(--bg);
+         border: 1px solid var(--line); border-radius: 8px; padding: 8px; }
+  form.newtask textarea { min-height: 180px; font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .row { display: flex; gap: 8px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+  details summary { cursor: pointer; font-weight: 600; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Agent Factory</h1>
+  <span class="row"><span class="muted" id="status">loading…</span>
+    <button class="btn" id="newbtn" hidden onclick="newtask.showModal()">New task</button></span>
+</header>
+<div class="panel" id="taskpanel" hidden>
+  <details class="tasks" open>
+    <summary id="tasksum">Tasks across sources</summary>
+    <div class="scroll"><table><thead><tr><th>action</th><th>task</th><th>job</th><th>stage</th><th>note</th></tr></thead>
+    <tbody id="taskrows"></tbody></table></div>
+    <p class="muted" style="margin:8px 0 0">Start them with <code>/factory run</code> in Claude Code or
+      <code>factory/bin/run --runtime kiro|claude</code>.</p>
+  </details>
+</div>
+<dialog id="newtask">
+  <form class="newtask" method="dialog" onsubmit="return submitTask(event)">
+    <div class="row"><strong>New task for the factory</strong>
+      <button class="close" type="button" aria-label="Close" onclick="newtask.close()">×</button></div>
+    <label>Title <input id="nt-title" required maxlength="200" placeholder="Add CSV export to the reports page"></label>
+    <label>What should be built <textarea id="nt-body" required
+      placeholder="What, for whom, and how you'll know it works. Intake may ask follow-up questions here."></textarea></label>
+    <div class="row"><span class="muted" id="nt-msg">It goes to the local inbox; intake decides whether to build it.</span>
+      <button class="btn" type="submit">Send to the factory</button></div>
+  </form>
+</dialog>
+<main id="board"></main>
+<dialog id="dlg">
+  <div class="dlg-head"><strong id="dlg-title"></strong><button class="close" aria-label="Close" onclick="dlg.close()">×</button></div>
+  <div class="files" id="dlg-files"></div>
+  <pre id="dlg-body"></pre>
+</dialog>
+<script>
+const COLUMNS = [
+  ["Intake", ["intake", "needs-info"]],
+  ["Building", ["spec", "build", "gate", "review", "approve", "merging"]],
+  ["Waiting on you", ["needs-human", "ready"]],
+  ["Done", ["merged", "rejected"]],
+];
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+
+async function getJSON(path) {
+  const r = await fetch(path + "?t=" + Date.now());
+  if (!r.ok) throw new Error(path + ": " + r.status);
+  return r.json();
+}
+
+function filesFor(job) {
+  const f = ["issue.md", "context.md", "intake.md", "spec.md", "build.md", "decision.md", "retro.md", "learn.md"];
+  const reviewers = Object.keys((job.agents || {}).reviewers || {});
+  for (let n = 1; n <= job.round; n++) {
+    f.push(`round-${n}/checks.md`, `round-${n}/qa-report.md`);
+    reviewers.forEach(r => f.push(`round-${n}/review-${r}.md`));
+    f.push(`round-${n}/merge-checks.md`);
+  }
+  return f;
+}
+
+function card(job) {
+  const i = job.intake || {};
+  const reviews = Object.entries(job.reviews || {}).map(([r, v]) => `<span class="chip ${esc(v)}">${esc(r)} ${esc(v)}</span>`).join("");
+  return `<div class="card" data-id="${esc(job.id)}" tabindex="0">
+    <div class="meta"><a class="src" href="${esc(job.issue_url)}" target="_blank" rel="noopener">${esc(job.issue)}</a><span>${esc(job.stage)}</span>
+      ${job.round ? `<span>round ${esc(job.round)}/${esc(job.round_limit)}</span>` : ""}
+      ${job.pr ? `<a href="${esc(job.pr_url)}" target="_blank" rel="noopener">PR #${esc(job.pr)}</a>` : ""}</div>
+    <div class="title">${esc(job.title)}</div>
+    <div class="meta">${i.risk ? `<span>risk ${esc(i.risk)}</span>` : ""}
+      ${(i.surfaces || []).map(s => `<span>${esc(s)}</span>`).join("")}
+      <span>$${Number(job.cost_usd || 0).toFixed(2)}</span>
+      ${job.learned ? `<span>learned ${esc(job.learned)}</span>` : ""}</div>
+    <div class="chips">${job.gate ? `<span class="chip ${esc(job.gate)}">gate ${esc(job.gate)}</span>` : ""}
+      ${job.qa ? `<span class="chip ${esc(job.qa)}">qa-review ${esc(job.qa)}</span>` : ""}${reviews}</div>
+  </div>`;
+}
+
+let JOBS = {};
+async function load() {
+  try {
+    const index = await getJSON("jobs/index.json");
+    const jobs = await Promise.all(index.jobs.map(id => getJSON(`jobs/${id}/job.json`).catch(() => null)));
+    JOBS = Object.fromEntries(jobs.filter(Boolean).map(j => [j.id, j]));
+    const board = document.getElementById("board");
+    board.innerHTML = COLUMNS.map(([name, stages]) => {
+      const list = Object.values(JOBS).filter(j => stages.includes(j.stage)).reverse();
+      return `<section class="col"><h2>${name} · ${list.length}</h2>${list.map(card).join("") || '<p class="muted">Nothing here.</p>'}</section>`;
+    }).join("");
+    const total = Object.values(JOBS).reduce((s, j) => s + Number(j.cost_usd || 0), 0);
+    document.getElementById("status").textContent =
+      `${Object.keys(JOBS).length} jobs · $${total.toFixed(2)} API-equivalent · updated ${new Date().toLocaleTimeString()}`;
+  } catch (e) {
+    document.getElementById("status").textContent = "No jobs yet. Serve the board with factory/bin/dashboard to see tasks and add new ones.";
+  }
+}
+
+// ---- tasks across sources + new task (only when served by factory/bin/dashboard) ----
+let API = false;
+async function loadTasks() {
+  try {
+    const r = await fetch("api/queue?t=" + Date.now());
+    if (!r.ok) throw new Error((await r.json()).error || r.status);
+    const rows = (await r.json()).rows;
+    document.getElementById("taskrows").innerHTML = rows.map(t =>
+      `<tr><td class="${esc(t.action)}">${esc(t.action)}</td><td class="src">${esc(t.task)}</td>
+       <td>${esc(t.job)}</td><td>${esc(t.stage)}</td><td>${esc(t.note)}</td></tr>`).join("")
+      || '<tr><td colspan="5" class="muted">No tasks are queued in any source.</td></tr>';
+    document.getElementById("tasksum").textContent =
+      `Tasks across sources · ${rows.filter(t => t.action === "new").length} new · ${rows.filter(t => t.action === "wait").length} waiting on you`;
+  } catch (e) {
+    document.getElementById("taskrows").innerHTML = `<tr><td colspan="5" class="error">${esc(e.message)}</td></tr>`;
+  }
+}
+async function initApi() {
+  try {
+    const r = await fetch("api/info");
+    if (!r.ok) return;
+    const info = await r.json();
+    API = true;
+    document.getElementById("taskpanel").hidden = false;
+    document.getElementById("newbtn").hidden = !info.local;
+    loadTasks(); setInterval(loadTasks, 30000);
+  } catch (e) { /* served statically: board only */ }
+}
+const newtask = document.getElementById("newtask");
+async function submitTask(ev) {
+  ev.preventDefault();
+  const msg = document.getElementById("nt-msg");
+  msg.textContent = "Sending…";
+  const r = await fetch("api/tasks", {method: "POST", headers: {"Content-Type": "application/json", "X-Factory": "1"},
+    body: JSON.stringify({title: document.getElementById("nt-title").value, body: document.getElementById("nt-body").value})});
+  const data = await r.json().catch(() => ({}));
+  if (r.ok) {
+    msg.textContent = `Queued as ${data.task}. Run the factory to pick it up.`;
+    document.getElementById("nt-title").value = ""; document.getElementById("nt-body").value = "";
+    loadTasks();
+  } else {
+    msg.textContent = "Not sent: " + (data.error || r.status);
+  }
+  return false;
+}
+initApi();
+
+const dlg = document.getElementById("dlg");
+async function show(id, file) {
+  const job = JOBS[id];
+  document.getElementById("dlg-title").textContent = `${job.id} · ${job.stage}`;
+  const files = filesFor(job);
+  file = file || "issue.md";
+  const box = document.getElementById("dlg-files");
+  box.innerHTML = files.map(f => `<button data-f="${esc(f)}" aria-pressed="${f === file}">${esc(f)}</button>`).join("");
+  box.onclick = e => { if (e.target.dataset.f) show(id, e.target.dataset.f); };
+  const body = document.getElementById("dlg-body");
+  const r = await fetch(`jobs/${id}/${file}?t=${Date.now()}`);
+  body.textContent = r.ok ? await r.text() : `${file} doesn't exist yet.`;
+  if (!dlg.open) dlg.showModal();
+}
+document.getElementById("board").addEventListener("click", e => {
+  const c = e.target.closest(".card"); if (c && !e.target.closest("a")) show(c.dataset.id, "issue.md");
+});
+document.getElementById("board").addEventListener("keydown", e => {
+  const c = e.target.closest(".card"); if (c && e.key === "Enter") show(c.dataset.id, "issue.md");
+});
+load(); setInterval(load, 5000);
+</script>
+</body>
+</html>

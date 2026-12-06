@@ -1,0 +1,207 @@
+#!/usr/bin/env python3
+"""Install the agent factory into a project, for Claude Code and Kiro.
+
+Usage:
+  agent-factory install <project> [--force] [--no-claude] [--no-kiro] [--wire] [--labels]
+                        [--jira https://yourco.atlassian.net]
+  agent-factory doctor  <project>
+  agent-factory files
+
+install
+  Copies template/ into the project (factory/, the /factory skill, the #factory steering),
+  renders the agents (.claude/agents, .kiro/agents), appends the two runtime paths to
+  .gitignore, sets base_branch and finds graphskill, aos and qa-review (on PATH or in
+  their usual venvs) for config.json. It never overwrites an existing file unless --force.
+
+  --wire     also run `graphskill setup`, `qa-review init` and `aos link` on the project
+  --labels   also create the GitHub labels (factory, factory:needs-info, ...)
+  --jira URL turn on the Jira source over the Atlassian MCP: sets sources.jira and adds the
+             `atlassian` MCP server to .mcp.json (Claude Code) and .kiro/settings/mcp.json (Kiro)
+  --no-claude / --no-kiro   skip one runtime's files
+
+After installing, fill factory/checks.sh with the project's real checks (INSTALL.md
+walks a coding agent through that), then run `factory/bin/doctor` in the project.
+"""
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+KIT = Path(__file__).resolve().parents[1]
+TEMPLATE = KIT / "template"
+HOME = Path.home()
+GITIGNORE = ["/factory/jobs/", "/factory/inbox/", "/.worktrees/"]
+ATLASSIAN_MCP = "https://mcp.atlassian.com/v1/mcp"
+LABELS = [
+    ("factory", "5319E7", "Build this with the agent factory"),
+    ("factory:needs-info", "FBCA04", "The factory asked the author a question"),
+    ("factory:needs-human", "D93F0B", "The factory needs a human decision on the PR"),
+    ("factory:approved", "0E8A16", "The factory approved this PR; a human merges it"),
+]
+# Where the team's tools usually live when they aren't on PATH. First working one wins.
+CANDIDATES = {
+    "graphskill": ["graphskill", HOME / ".graphskill/venv/bin/graphskill",
+                   HOME / "Desktop/Projects/graphSkill/.venv/bin/graphskill",
+                   HOME / "Projects/graphSkill/.venv/bin/graphskill"],
+    "agenticos": ["aos", HOME / ".local/bin/aos", HOME / ".agenticos/venv/bin/aos"],
+    "qa_review": ["qa-review", HOME / ".local/bin/qa-review", HOME / ".qa-review/venv/bin/qa-review"],
+}
+
+
+def die(msg):
+    print(f"agent-factory: {msg}", file=sys.stderr)
+    sys.exit(1)
+
+
+def sh(argv, cwd=None):
+    try:
+        return subprocess.run([str(a) for a in argv], cwd=cwd, capture_output=True, text=True, timeout=600)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return subprocess.CompletedProcess(argv, 127, "", str(e))
+
+
+def template_files(claude=True, kiro=True):
+    for p in sorted(TEMPLATE.rglob("*")):
+        if not p.is_file() or "__pycache__" in p.parts or p.name == ".DS_Store":
+            continue
+        rel = p.relative_to(TEMPLATE)
+        if not claude and rel.parts[0] == ".claude":
+            continue
+        if not kiro and rel.parts[0] == ".kiro":
+            continue
+        yield rel
+
+
+def find_tool(name):
+    """The first candidate that runs `--help` cleanly: (command, how) or (None, why)."""
+    for c in CANDIDATES[name]:
+        path = shutil.which(str(c)) if isinstance(c, str) else (str(c) if Path(c).exists() else None)
+        if not path:
+            continue
+        if sh([path, "--help"]).returncode == 0:
+            return (str(c) if isinstance(c, str) else path), f"found {path}"
+        print(f"  note: {path} exists but doesn't run (`--help` failed); a broken venv?")
+    return None, "not found"
+
+
+def base_branch(project):
+    res = sh(["git", "symbolic-ref", "--short", "refs/remotes/origin/HEAD"], cwd=project)
+    if res.returncode == 0 and "/" in res.stdout:
+        return res.stdout.strip().split("/", 1)[1]
+    res = sh(["git", "branch", "--show-current"], cwd=project)
+    return res.stdout.strip() or "main"
+
+
+def add_mcp_server(path, name, entry):
+    """Merge one server into an mcp.json without touching the others."""
+    data = json.loads(path.read_text()) if path.exists() else {}
+    servers = data.setdefault("mcpServers", {})
+    if name in servers:
+        return False
+    servers[name] = entry
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data, indent=2) + "\n")
+    return True
+
+
+def install(project, force, claude, kiro, wire, labels, jira=None):
+    project = Path(project).expanduser().resolve()
+    if sh(["git", "rev-parse", "--show-toplevel"], cwd=project).returncode != 0:
+        die(f"{project} is not a git repository")
+    files = list(template_files(claude, kiro))
+    clashes = [str(f) for f in files if (project / f).exists()]
+    if clashes and not force:
+        die("these files already exist (re-run with --force to overwrite):\n  " + "\n  ".join(clashes))
+
+    for rel in files:
+        dst = project / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(TEMPLATE / rel, dst)
+    for p in (project / "factory" / "bin").iterdir():
+        p.chmod(0o755)
+    (project / "factory" / "checks.sh").chmod(0o755)
+    print(f"copied {len(files)} files into {project}")
+
+    cfg_path = project / "factory" / "config.json"
+    cfg = json.loads(cfg_path.read_text())
+    cfg["base_branch"] = base_branch(project)
+    print(f"base_branch: {cfg['base_branch']}")
+    for name in ("graphskill", "agenticos", "qa_review"):
+        cmd, how = find_tool(name)
+        if cmd:
+            cfg["integrations"][name]["command"] = cmd
+        print(f"{name}: {how}" + ("" if cmd else " (the factory runs without it; install it and re-run)"))
+    if jira:
+        cfg["sources"]["jira"].update(enabled=True, transport="mcp", url=jira.rstrip("/"))
+        print(f"jira: source on, over the Atlassian MCP ({jira}); set sources.jira.jql in factory/config.json")
+        if claude and add_mcp_server(project / ".mcp.json", "atlassian", {"type": "http", "url": ATLASSIAN_MCP}):
+            print("  .mcp.json: added the atlassian server (sign in with /mcp in Claude Code)")
+        if kiro and add_mcp_server(project / ".kiro" / "settings" / "mcp.json", "atlassian", {"url": ATLASSIAN_MCP}):
+            print("  .kiro/settings/mcp.json: added the atlassian server")
+    cfg_path.write_text(json.dumps(cfg, indent=2) + "\n")
+
+    render = sh([project / "factory/bin/render"] + ([] if claude else ["--no-claude"]) + ([] if kiro else ["--no-kiro"]),
+                cwd=project)
+    if render.returncode != 0:
+        die(f"render failed: {render.stderr.strip()}")
+    print(f"rendered {len(render.stdout.split())} agent files")
+
+    gi = project / ".gitignore"
+    existing = gi.read_text().splitlines() if gi.exists() else []
+    missing = [l for l in GITIGNORE if l not in existing]
+    if missing:
+        with gi.open("a") as f:
+            f.write(("\n" if existing and existing[-1].strip() else "") + "# agent factory runtime state\n"
+                    + "\n".join(missing) + "\n")
+        print(f".gitignore: added {', '.join(missing)}")
+
+    if wire:
+        for name, argv in (("graphskill", ["setup", project]), ("qa_review", ["init", project]),
+                           ("agenticos", ["link", project])):
+            cmd = cfg["integrations"][name]["command"]
+            if not find_tool(name)[0]:
+                print(f"wire {name}: skipped (not installed)")
+                continue
+            res = sh([cmd] + argv, cwd=project)
+            print(f"wire {name}: {'ok' if res.returncode == 0 else 'failed: ' + (res.stderr or res.stdout).strip()[:300]}")
+
+    if labels:
+        for name, color, desc in LABELS:
+            res = sh(["gh", "label", "create", name, "--color", color, "--description", desc, "--force"], cwd=project)
+            print(f"label {name}: {'ok' if res.returncode == 0 else res.stderr.strip()}")
+
+    print("\nNext:")
+    print("  1. Fill factory/checks.sh with this project's test/lint/build commands (see INSTALL.md).")
+    print("  2. Tailor the <!-- INSTALL: --> lines in factory/roles/*.md, then run factory/bin/render.")
+    print("  3. factory/bin/doctor")
+    print("  4. Commit and push to the base branch. Send tasks: label a GitHub issue `factory`,")
+    print("     label a Jira ticket (with --jira), `factory/bin/job submit`, or the dashboard form. Then:")
+    print("       Claude Code:  /factory run")
+    print("       Kiro/headless: factory/bin/run --runtime kiro   (or --runtime claude)")
+
+
+def main(argv):
+    if not argv or argv[0] in {"-h", "--help"}:
+        print(__doc__.strip())
+        return
+    cmd = argv[0]
+    if cmd == "install" and len(argv) >= 2:
+        install(argv[1], "--force" in argv, "--no-claude" not in argv, "--no-kiro" not in argv,
+                "--wire" in argv, "--labels" in argv,
+                argv[argv.index("--jira") + 1] if "--jira" in argv else None)
+    elif cmd == "doctor" and len(argv) == 2:
+        doctor = Path(argv[1]).expanduser().resolve() / "factory" / "bin" / "doctor"
+        if not doctor.exists():
+            die(f"no factory installed in {argv[1]}")
+        sys.exit(subprocess.call([str(doctor)]))
+    elif cmd == "files":
+        print("\n".join(str(f) for f in template_files()))
+    else:
+        die(__doc__.strip())
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

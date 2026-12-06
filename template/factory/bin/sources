@@ -1,0 +1,82 @@
+#!/usr/bin/env python3
+"""Task sources: where the factory's work comes from (config.json `sources`).
+
+Usage:
+  sources status               each enabled source, its transport and how many tasks are ready
+  sources sync                 prints `COURIER <source>: <why>` for each source a courier must sync now
+  sources brief <source>       the courier's work order (JSON): outbox ops, JQL, keys to refresh
+  sources import <source> -    the courier hands back what it read (JSON on stdin); validated, then cached
+  sources ack <source> <id>... the courier delivered these outbox ops
+
+Sources over MCP (Jira with transport "mcp") are synced by the `courier` agent:
+  factory/bin/agent - courier --note "Source: jira."
+"""
+
+import json
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+
+from factory_core import sources  # noqa: E402
+from factory_core.common import Refused  # noqa: E402
+
+COURIER_SOURCES = {"jira"}
+
+
+def die(msg):
+    print(f"sources: {msg}", file=sys.stderr)
+    sys.exit(1)
+
+
+def courier_source(name):
+    if name not in COURIER_SOURCES or name not in sources.enabled():
+        die(f"{name!r} isn't an enabled source synced by a courier")
+    src = sources.get(name)
+    if getattr(src, "transport", None) != "mcp":
+        die(f"{name} uses transport {src.transport!r}; only \"mcp\" needs a courier")
+    return src
+
+
+def main(argv):
+    if not argv or argv[0] in {"-h", "--help"}:
+        print(__doc__.strip())
+        return
+    cmd, args = argv[0], argv[1:]
+    try:
+        if cmd == "status":
+            for kind in sources.enabled():
+                src = sources.get(kind)
+                transport = getattr(src, "transport", "")
+                try:
+                    n = len(src.list_ready())
+                    state = f"{n} ready"
+                except Refused as e:
+                    state = f"ERROR: {e}"
+                why = src.needs_courier()
+                print(f"{kind:<6} {transport:<5} {state}" + (f" (courier needed: {why})" if why else ""))
+        elif cmd == "sync":
+            for kind in sources.enabled():
+                why = sources.get(kind).needs_courier()
+                if why:
+                    print(f"COURIER {kind}: {why}")
+        elif cmd == "brief" and len(args) == 1:
+            print(json.dumps(courier_source(args[0]).brief(), indent=2))
+        elif cmd == "import" and len(args) == 2 and args[1] == "-":
+            try:
+                payload = json.loads(sys.stdin.read())
+            except ValueError as e:
+                die(f"stdin isn't JSON: {e}")
+            n, ready = courier_source(args[0]).import_tickets(payload)
+            print(f"IMPORTED: {n} tickets, {ready} ready")
+        elif cmd == "ack" and len(args) >= 2:
+            n = courier_source(args[0]).ack([int(a) for a in args[1:]])
+            print(f"ACKED: {n}")
+        else:
+            die(f"bad arguments: {' '.join(argv)}\n\n{__doc__.strip()}")
+    except Refused as e:
+        die(str(e))
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

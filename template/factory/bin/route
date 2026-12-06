@@ -1,0 +1,59 @@
+#!/usr/bin/env python3
+"""Map intake's risk and surfaces to the job's agents, models and runtimes.
+
+Usage: route <job-id>
+
+Reads `risk` and `surfaces` from intake.md (through job.json), looks them up in
+config.json `routing` and `surface_reviewers`, picks each role's runtime (claude |
+kiro) from config.json `runtime`, and records the result with `job agents`.
+"""
+
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+
+from factory_core.common import BIN, CONFIG, JOBS, runtime_for  # noqa: E402
+
+FIXED_ROLES = ("spec-writer", "builder", "approver", "learner")
+
+
+def die(msg):
+    print(f"route: {msg}", file=sys.stderr)
+    sys.exit(1)
+
+
+def main(argv):
+    if len(argv) != 1:
+        die("usage: route <job-id>")
+    job_id = argv[0]
+    job_bin = str(BIN / "job")
+    res = subprocess.run([job_bin, "sync", job_id], capture_output=True, text=True)
+    if res.returncode != 0:
+        die(res.stderr.strip())
+    job = json.loads((JOBS / job_id / "job.json").read_text())
+    intake = job.get("intake") or die(f"{job_id} has no intake.md")
+    risk = CONFIG["routing"].get(intake["risk"]) or die(
+        f"risk {intake['risk']!r} isn't in config.json routing ({', '.join(CONFIG['routing'])})")
+    reviewers = dict(risk)
+    for surface in intake["surfaces"]:
+        extra = CONFIG["surface_reviewers"].get(surface)
+        if extra is None:
+            die(f"surface {surface!r} isn't in config.json surface_reviewers "
+                f"({', '.join(CONFIG['surface_reviewers'])})")
+        reviewers.update(extra)
+    roles = list(FIXED_ROLES) + [f"reviewer-{r}" for r in reviewers]
+    runtime = {role: runtime_for(role) for role in roles}
+    agents = {"reviewers": reviewers, "runtime": runtime}
+    res = subprocess.run([job_bin, "agents", job_id, json.dumps(agents)], capture_output=True, text=True)
+    if res.returncode != 0:
+        die(res.stderr.strip())
+    kiro = [r for r, rt in runtime.items() if rt == "kiro"]
+    print(f"{job_id}: reviewers " + ", ".join(f"{k} {v}" for k, v in reviewers.items())
+          + (f"; on kiro: {', '.join(kiro)}" if kiro else ""))
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

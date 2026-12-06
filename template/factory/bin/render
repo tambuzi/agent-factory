@@ -1,0 +1,38 @@
+#!/usr/bin/env python3
+"""Render factory/roles/*.md into Claude Code and Kiro agents.
+
+Usage:
+  render                 write .claude/agents/<role>.md and .kiro/agents/factory-<role>.json
+  render --check         exit 1 and list the rendered files that are stale or missing
+  render --no-kiro | --no-claude
+"""
+
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+
+from factory_core.common import REPO  # noqa: E402
+from factory_core.render import render, stale  # noqa: E402
+
+
+def main(argv):
+    if "-h" in argv or "--help" in argv:
+        print(__doc__.strip())
+        return
+    claude, kiro = "--no-claude" not in argv, "--no-kiro" not in argv
+    try:
+        if "--check" in argv:
+            out = stale(REPO, claude, kiro)
+            for p in out:
+                print(f"stale: {p}")
+            sys.exit(1 if out else 0)
+        for p in render(REPO, claude, kiro):
+            print(p.relative_to(REPO))
+    except ValueError as e:
+        print(f"render: {e}", file=sys.stderr)
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

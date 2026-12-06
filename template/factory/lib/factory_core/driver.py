@@ -1,0 +1,305 @@
+"""Headless orchestrator: the /factory skill's pipeline as code, for any runtime.
+
+It never touches job.json itself: every move goes through factory/bin/job, gate,
+route, agent and learn as subprocesses, exactly like the Claude Code skill. So a
+job started headless can be resumed by /factory in Claude Code, and the other way
+round.
+"""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from typing import List, Optional, Tuple
+
+from .common import BIN, JOBS, first_line, header
+
+LOCK = threading.Lock()
+LEARN_STAGES = {"merged", "ready", "needs-human", "rejected"}
+
+
+def say(msg: str) -> None:
+    with LOCK:
+        print(msg, flush=True)
+
+
+def sh(name: str, *args: str, stdin: Optional[str] = None) -> Tuple[int, str]:
+    res = subprocess.run([str(BIN / name), *args], capture_output=True, text=True, input=stdin)
+    return res.returncode, (res.stdout.strip() or res.stderr.strip())
+
+
+def job_json(job_id: str) -> dict:
+    return json.loads((JOBS / job_id / "job.json").read_text())
+
+
+class Stop(Exception):
+    """This job can't continue in this run; the message says why."""
+
+
+def must(name: str, *args: str) -> str:
+    code, out = sh(name, *args)
+    if code != 0:
+        raise Stop(f"{name} {' '.join(args)}: {out}")
+    return out
+
+
+def agent(job_id: str, role: str, note: str = "", fresh: bool = False) -> str:
+    args = [job_id, role] + (["--note", note] if note else []) + (["--fresh"] if fresh else [])
+    code, out = sh("agent", *args)
+    if code == 2:
+        raise Stop(f"agent {role}: {out}")
+    return out
+
+
+def build_note(job: dict) -> str:
+    d = JOBS / job["id"]
+    n = job["round"]
+    prev = d / f"round-{n - 1}"
+    feedback = sorted(d.glob("feedback-*.md"), key=lambda p: p.stat().st_mtime)
+    if feedback and (not prev.exists() or feedback[-1].stat().st_mtime >= max(
+            [p.stat().st_mtime for p in prev.iterdir()] or [0])):
+        return (f"The user gave feedback: read {feedback[-1].name} and address it, push, "
+                f"and update build.md for round {n}.")
+    if n > 1 and first_line(prev / "checks.md") == "GATE: FAIL":
+        return (f"The gate failed: read round-{n - 1}/checks.md and checks.log, fix it, push, "
+                f"and update build.md for round {n}.")
+    if n > 1:
+        return (f"Round {n - 1} reviews are in round-{n - 1}/. Address every VERDICT: CHANGES, push, "
+                f"and update build.md for round {n}.")
+    if (d / "build.md").exists():
+        return "You may be resuming an earlier builder: read build.md and git log to see how far it got."
+    return "Build the spec."
+
+
+def back_to_build(job_id: str) -> None:
+    code, out = sh("job", "advance", job_id, "build")
+    if code != 0 and "needs-human" in out:
+        must("job", "advance", job_id, "needs-human")
+    elif code != 0:
+        raise Stop(out)
+
+
+def run_reviews(job: dict) -> None:
+    rd = JOBS / job["id"] / f"round-{job['round']}"
+    missing = [r for r in (job.get("agents") or {}).get("reviewers", {}) if not (rd / f"review-{r}.md").exists()]
+    with ThreadPoolExecutor(max_workers=max(1, len(missing))) as pool:
+        for r, reply in zip(missing, pool.map(lambda r: agent(job["id"], f"reviewer-{r}"), missing)):
+            say(f"{job['id']}: reviewer-{r} → {reply}")
+            sh("job", "sync", job["id"])
+
+
+def finish(job: dict) -> None:
+    """Retro + learner once, when the job stops in a learnable stage after a build."""
+    d = JOBS / job["id"]
+    if job["stage"] not in LEARN_STAGES or job["round"] < 1 or (d / "learn.md").exists():
+        return
+    code, out = sh("learn", job["id"], "--capture")
+    say(f"{job['id']}: {out.splitlines()[-1] if out else 'learn failed'}")
+    if code == 0 and "LEARN: yes" in out:
+        say(f"{job['id']}: learner → {agent(job['id'], 'learner')}")
+        code, out = sh("learn", job["id"], "--store")
+        if code == 0:
+            say(f"{job['id']}: {out}")
+
+
+def drive(job_id: str) -> str:
+    """Advance one job until it waits, ends, or stops. Returns its final stage."""
+    builder_retried = False
+    while True:
+        job = job_json(job_id)
+        stage = job["stage"]
+        d = JOBS / job_id
+        if stage in {"needs-info", "needs-human", "ready", "merged", "rejected"}:
+            finish(job)
+            return stage
+
+        if stage == "intake":
+            reply = agent(job_id, "intake")
+            decision = header(d / "intake.md").get("DECISION")
+            say(f"{job_id}: intake → {reply}")
+            if decision == "ACCEPT":
+                say(f"{job_id}: {must('route', job_id)}")
+                must("job", "advance", job_id, "spec")
+            elif decision == "NEEDS-INFO":
+                must("job", "advance", job_id, "needs-info")
+            elif decision == "REJECT":
+                must("job", "advance", job_id, "rejected")
+            else:
+                raise Stop(f"intake.md has no valid DECISION (got {decision!r})")
+
+        elif stage == "spec":
+            say(f"{job_id}: spec-writer → {agent(job_id, 'spec-writer')}")
+            must("job", "advance", job_id, "build")
+
+        elif stage == "build":
+            reply = agent(job_id, "builder", build_note(job), fresh=(job["round"] == 1 and not (d / "build.md").exists()))
+            status = first_line(d / "build.md")
+            say(f"{job_id}: builder round {job['round']} → {status or reply}")
+            if status == "STATUS: BLOCKED":
+                must("job", "advance", job_id, "needs-human")
+            elif status == "STATUS: READY":
+                code, out = sh("job", "advance", job_id, "gate")
+                if code != 0:
+                    if builder_retried:
+                        raise Stop(f"the builder's work was refused twice: {out}")
+                    builder_retried = True
+                    agent(job_id, "builder", f"`factory/bin/job advance` refused your build: {out}. Fix that, "
+                                             "push, and keep build.md's first line STATUS: READY.")
+                    continue
+            else:
+                raise Stop(f"build.md starts with {status!r}")
+
+        elif stage == "gate":
+            code, out = sh("gate", job_id)
+            say(f"{job_id}: {out}")
+            if code == 0:
+                must("job", "advance", job_id, "review")
+            elif code == 1:
+                back_to_build(job_id)
+            else:
+                raise Stop(out)
+
+        elif stage == "review":
+            run_reviews(job)
+            job = job_json(job_id)
+            sh("job", "sync", job_id)
+            job = job_json(job_id)
+            changes = [r for r, v in job["reviews"].items() if v == "CHANGES"]
+            if changes:
+                say(f"{job_id}: changes requested by {', '.join(changes)}")
+                back_to_build(job_id)
+            else:
+                must("job", "advance", job_id, "approve")
+
+        elif stage == "approve":
+            say(f"{job_id}: approver → {agent(job_id, 'approver')}")
+            line = first_line(d / "decision.md")
+            if line == "APPROVE":
+                say(must("job", "merge", job_id))
+            elif line == "ESCALATE":
+                must("job", "advance", job_id, "needs-human")
+            else:
+                raise Stop(f"decision.md starts with {line!r}")
+
+        elif stage == "merging":
+            say(must("job", "merge", job_id))
+
+        else:
+            raise Stop(f"unknown stage {stage!r}")
+
+
+def safe_drive(job_id: str) -> str:
+    try:
+        stage = drive(job_id)
+        say(f"{job_id}: {stage}")
+        return stage
+    except Stop as e:
+        say(f"{job_id}: STOPPED: {e}")
+        return "stopped"
+    except Exception as e:  # one job's crash never takes the others down
+        say(f"{job_id}: CRASHED: {type(e).__name__}: {e}")
+        return "crashed"
+
+
+_last_sync = [0.0]
+SYNC_EVERY = 60
+
+
+def sync_sources(force: bool = False) -> None:
+    """Run the courier for each MCP source that needs it (Jira over the Atlassian MCP)."""
+    if not force and time.time() - _last_sync[0] < SYNC_EVERY:
+        return
+    _last_sync[0] = time.time()
+    code, out = sh("sources", "sync")
+    if code != 0:
+        say(f"sources: {out}")
+        return
+    for line in out.splitlines():
+        if line.startswith("COURIER "):
+            name = line.split()[1].rstrip(":")
+            say(f"{name}: courier syncing ({line.split(':', 1)[1].strip()})")
+            code, reply = sh("agent", "-", "courier", "--note", f"Source: {name}.")
+            say(f"{name}: courier → {reply}")
+
+
+def queue_rows() -> List[List[str]]:
+    code, out = sh("job", "queue")
+    if code != 0:
+        raise SystemExit(f"run: job queue failed: {out}")
+    return [line.split("\t") for line in out.splitlines() if line.strip()]
+
+
+def start(row: List[str]) -> Optional[str]:
+    action, issue, job_id, stage = row[0], row[1], row[2], row[3]
+    if action == "new":
+        code, out = sh("job", "create", issue)
+        if code != 0:
+            say(f"{issue}: create refused: {out}")
+            return None
+        say(f"{issue}: new job {out}")
+        return out
+    if action == "resume":
+        if stage == "needs-info":
+            code, out = sh("job", "advance", job_id, "intake")
+            if code != 0:
+                say(f"{job_id}: {out}")
+                return None
+        return job_id
+    return None
+
+
+def run(task: Optional[str] = None, poll: float = 0) -> int:
+    touched: List[str] = []
+    sync_sources(force=True)
+    for r in queue_rows():
+        if r[0] == "error":
+            say(f"source {r[1]}: {r[4]}")
+    if task:
+        task = f"gh:{task}" if task.isdigit() else task
+        rows = [r for r in queue_rows() if r[1] == task]
+        row = rows[0] if rows else ["new", task, "-", "-", ""]
+        if row[0] in ("wait", "skip", "hold"):
+            say(f"{task}: {row[0]}: {row[4] if len(row) > 4 else ''}")
+            return 0
+        job_id = start(row)
+        if job_id:
+            touched.append(job_id)
+            safe_drive(job_id)
+    else:
+        active: dict = {}
+        seen: set = set()  # issues handled in this run: a stopped job isn't retried in a loop
+        with ThreadPoolExecutor(max_workers=32) as pool:
+            while True:
+                sync_sources()
+                for row in queue_rows():
+                    if row[0] in ("new", "resume") and row[1] not in seen:
+                        seen.add(row[1])
+                        job_id = start(row)
+                        if job_id and job_id not in active:
+                            touched.append(job_id)
+                            active[job_id] = (row[1], pool.submit(safe_drive, job_id))
+                        elif not job_id:
+                            seen.discard(row[1])
+                done = [j for j, (_, f) in active.items() if f.done()]
+                for j in done:
+                    issue_n, f = active.pop(j)
+                    if f.result() not in ("stopped", "crashed"):
+                        seen.discard(issue_n)  # it waits or ended; a later poll may resume it
+                if not active and not done:
+                    if not poll:
+                        break
+                    time.sleep(poll)
+                elif not done:
+                    time.sleep(2)
+    sync_sources(force=True)  # deliver what the jobs said to MCP sources
+    if touched:
+        say(must("job", "summary", *dict.fromkeys(touched)))
+    waits = [r for r in queue_rows() if r[0] == "wait"]
+    for r in waits:
+        say(f"waiting on a human: {r[1]} {r[2]} ({r[3]}): {r[4]}")
+    return 0

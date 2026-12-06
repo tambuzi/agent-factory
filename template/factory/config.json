@@ -1,0 +1,160 @@
+{
+  "concurrency": 2,
+  "max_rounds": 3,
+  "base_branch": "main",
+  "merge_method": "squash",
+  "auto_merge": false,
+  "labels": {
+    "queue": "factory",
+    "needs_info": "factory:needs-info",
+    "needs_human": "factory:needs-human",
+    "approved": "factory:approved"
+  },
+  "sources": {
+    "github": {
+      "enabled": true
+    },
+    "local": {
+      "enabled": true,
+      "dir": "factory/inbox"
+    },
+    "jira": {
+      "enabled": false,
+      "transport": "mcp",
+      "url": "https://yourcompany.atlassian.net",
+      "jql": "project = KEY AND labels = factory AND statusCategory != Done",
+      "labels": {
+        "queue": "factory",
+        "needs_info": "factory-needs-info",
+        "needs_human": "factory-needs-human",
+        "approved": "factory-approved"
+      },
+      "transitions": {
+        "started": null,
+        "needs-info": null,
+        "done": null
+      },
+      "operators": [],
+      "sync_minutes": 5,
+      "auth": "basic",
+      "api": 3,
+      "email_env": "JIRA_EMAIL",
+      "token_env": "JIRA_API_TOKEN"
+    },
+    "command": {
+      "enabled": false,
+      "command": "factory/sources/my-tasks"
+    }
+  },
+  "runtime": {
+    "default": "claude",
+    "roles": {}
+  },
+  "runtimes": {
+    "claude": {
+      "bin": "claude",
+      "permission_mode": "acceptEdits",
+      "timeout_min": 60,
+      "extra_args": []
+    },
+    "kiro": {
+      "bin": "kiro-cli",
+      "timeout_min": 60,
+      "models": {
+        "fable": null,
+        "opus": null,
+        "sonnet": null,
+        "haiku": null
+      },
+      "extra_args": []
+    }
+  },
+  "routing": {
+    "low": {
+      "code": "haiku"
+    },
+    "medium": {
+      "code": "sonnet"
+    },
+    "high": {
+      "code": "sonnet",
+      "qa": "sonnet"
+    }
+  },
+  "surface_reviewers": {
+    "ui": {
+      "ux": "sonnet",
+      "ui": "haiku",
+      "qa": "sonnet"
+    },
+    "security": {
+      "security": "opus"
+    }
+  },
+  "integrations": {
+    "graphskill": {
+      "enabled": "auto",
+      "command": "graphskill",
+      "index_worktrees": true,
+      "map_budget": 2000
+    },
+    "agenticos": {
+      "enabled": "auto",
+      "command": "aos",
+      "learn": true
+    },
+    "qa_review": {
+      "enabled": "auto",
+      "command": "qa-review",
+      "mode": "rules",
+      "fail_on": "block",
+      "host": null,
+      "timeout_min": 30
+    }
+  },
+  "protected_paths": [
+    "factory/checks.sh",
+    "factory/config.json",
+    "factory/bin/*",
+    "factory/lib/*",
+    "factory/roles/*",
+    ".claude/agents/*",
+    ".claude/skills/factory/*",
+    ".kiro/agents/factory-*",
+    ".kiro/steering/factory.md"
+  ],
+  "ports": {
+    "base": 5100,
+    "step": 10
+  },
+  "prices_usd_per_mtok": {
+    "claude-fable-5-1": {
+      "input": 10.0,
+      "output": 50.0,
+      "cache_write_5m": 12.5,
+      "cache_write_1h": 20.0,
+      "cache_read": 0.25
+    },
+    "claude-opus-5-5": {
+      "input": 4.0,
+      "output": 20.0,
+      "cache_write_5m": 5.0,
+      "cache_write_1h": 8.0,
+      "cache_read": 0.2
+    },
+    "claude-sonnet-5-5": {
+      "input": 2.0,
+      "output": 10.0,
+      "cache_write_5m": 2.5,
+      "cache_write_1h": 4.0,
+      "cache_read": 0.2
+    },
+    "claude-haiku-4-5-20251001": {
+      "input": 1.0,
+      "output": 5.0,
+      "cache_write_5m": 1.25,
+      "cache_write_1h": 2.0,
+      "cache_read": 0.1
+    }
+  }
+}

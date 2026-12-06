@@ -1,0 +1,135 @@
+# Install the agent factory
+
+You are a coding agent (Claude Code or Kiro) installing this factory into the user's
+project. Copy what's generic, adapt what's repo-specific, verify it, and report. Work
+in the project's root. The kit lives in the folder the user pointed you at (for
+example `~/Projects/agent-factory`); call it `<kit>`.
+
+## 0. Check the project
+
+Stop and tell the user if any of these fail:
+
+- It's a git repo with an `origin` on GitHub, and `gh auth status` shows a user who
+  can push to it and manage its labels.
+- Its default branch exists on `origin`.
+- `python3 --version` is 3.9 or later.
+- At least one runtime: `claude --version` (Claude Code) or `kiro-cli --version` (Kiro).
+- `python3 <kit>/bin/agent-factory files` lists what will be copied. If any of those
+  paths already exist in the project, show the user the clash and ask before using
+  `--force`.
+
+## 1. Copy, render, wire
+
+```bash
+python3 <kit>/bin/agent-factory install . --wire --labels
+```
+
+This copies `factory/`, the `/factory` skill and the `#factory` steering file, renders
+the agents for both runtimes, adds `/factory/jobs/`, `/factory/inbox/` and `/.worktrees/` to `.gitignore`,
+sets `base_branch`, and finds graphskill, agenticOS (`aos`) and qa-review on PATH or
+in their usual venvs. `--wire` runs `graphskill setup`, `qa-review init` and
+`aos link` for the tools it found; `--labels` creates the GitHub labels. Use
+`--no-kiro` or `--no-claude` when the team uses only one runtime.
+
+Read what it prints. A tool reported as "exists but doesn't run" has a broken venv
+(on macOS, usually a venv under iCloud-synced `~/Desktop` or `~/Documents`): tell the
+user, and point them at that tool's README to reinstall outside those folders.
+
+## 2. Adapt
+
+**`factory/checks.sh`.** Replace the placeholder with the project's real checks:
+install dependencies if a fresh worktree needs them, then lint, typecheck, tests and
+build, whichever the project has. Find them in `AGENTS.md`, `CLAUDE.md`,
+`package.json`, `composer.json`, `Makefile`, `pyproject.toml` and CI config. It runs
+with a job's worktree as its working directory. It must be non-interactive, must not
+rewrite files, and must exit non-zero on any failure. Keep `set -euo pipefail`.
+
+**`factory/config.json`.**
+
+- `merge_method`: one the repo allows
+  (`gh api repos/{owner}/{repo} --jq '{allow_merge_commit, allow_squash_merge, allow_rebase_merge}'`).
+- `sources`: GitHub and the local inbox are on by default. For Jira, re-run the
+  installer with `--jira https://<site>.atlassian.net` (or set `sources.jira` by hand),
+  then set its `jql` to the project and label the team will use, and `transitions` to
+  the statuses their workflow has. `transport: "mcp"` needs someone signed in to the
+  Atlassian MCP (`/mcp` in Claude Code); `"rest"` needs `JIRA_EMAIL` and
+  `JIRA_API_TOKEN` (Cloud) or a bearer token (`auth: "bearer"`, `api: 2`, Server). For
+  any other tracker, point `sources.command` at a script (see `factory/lib/factory_core/sources/command.py`).
+- `runtime.default`: `claude` or `kiro`, whichever the team uses; `runtime.roles` to
+  send single roles to the other one.
+- `runtimes.kiro.models`: Kiro model ids for the Claude aliases the roles use, if the
+  team wants specific models in Kiro (null = Kiro's default).
+- `integrations.qa_review.mode`: `rules` (default), or `quick`/`full` when the project
+  has Playwright or an OpenAPI spec and qa-review should run them; set `host` for
+  `full`. Keep `auto_merge: false` until the user asks.
+- `protected_paths`: keep the factory entries. Add a path only when no job should ever
+  change it. Don't add tests.
+- `ports.base`: move it if the project already uses ports 5100–5199.
+
+**Roles.** Each `factory/roles/*.md` has `<!-- INSTALL: ... -->` lines. Replace each
+with what it asks, for this project, without changing the role's structure, file
+names, first-line formats or one-line replies:
+
+- `intake.md`: one line saying what the project is for.
+- `reviewer-security.md`: this project's hot spots.
+- `reviewer-ui.md`: where design tokens, theme and shared components live.
+- `reviewer-ux.md`: the kinds of users the app has.
+- `approver.md`: what a human must always see here.
+
+Then run `factory/bin/render`. Never edit `.claude/agents/` or `.kiro/agents/` by hand.
+
+**qa-review on the branch's graph.** When both graphskill and qa-review are installed,
+make qa-review query each worktree's graph rather than the main checkout's: in
+`.qa-review.yaml`, set
+
+```yaml
+integrations:
+  graphskill: "<the graphskill command from factory/config.json>"
+```
+
+**`AGENTS.md`** (or `CLAUDE.md`; create `AGENTS.md` if neither exists). Every agent
+reads it. Make sure it says how to set up a fresh checkout, how to start the dev
+server on a given port (if any), and the validation commands matching `checks.sh`.
+Then add:
+
+```markdown
+## Agent factory
+
+`/factory run` (Claude Code) or `factory/bin/run --runtime claude|kiro` builds every
+queued task (GitHub issues and Jira tickets labeled `factory`, `factory/inbox/`) through intake → spec → build → gate → review →
+approve → learn, one PR per issue. State is in `factory/jobs/` (gitignored);
+`factory/bin/job` is its only writer. Checks: `factory/checks.sh` plus qa-review.
+Agents: edit `factory/roles/`, then `factory/bin/render`. Web view and new tasks:
+`factory/bin/dashboard`, then http://127.0.0.1:8765/.
+
+Each job works in its own git worktree at `.worktrees/<job-id>` (gitignored). Tools
+run from the repo root that don't read `.gitignore` must exclude `.worktrees/`.
+```
+
+## 3. Verify
+
+1. `bash factory/checks.sh` exits 0 on the current branch. If it fails here, the
+   factory can never pass a job: fix the script (not the project) or tell the user.
+2. `factory/bin/doctor` shows no `FAIL` lines. `warn` lines for a tool the team doesn't
+   use are fine.
+3. `factory/bin/render --check` exits 0.
+4. `factory/bin/job queue` runs without an error.
+5. `git status --porcelain --untracked-files=all` lists the factory files as
+   committable and nothing under `factory/jobs/` or `.worktrees/`.
+
+## 4. Hand over
+
+Stay on the user's branch. Commit the install with a one-line message and show the
+diff. Ask before pushing: jobs branch from `origin/<base_branch>`, so the install must
+be there before the first run.
+
+Then tell the user, in a few lines:
+
+- Send one or two small tasks: label a GitHub issue or Jira ticket `factory`, use
+  `factory/bin/job submit`, or the **New task** form in `factory/bin/dashboard`. Then
+  `/factory run` in Claude Code, or `factory/bin/run --runtime kiro` (or `#factory` in Kiro chat).
+- Every job ends as a PR. Approved PRs wait labeled `factory:approved` for them to
+  merge; escalated ones are labeled `factory:needs-human`. Feedback goes through
+  `/factory <words>` or `factory/bin/job feedback <n>`.
+- Intake runs on Fable once per issue, which can bill to usage credits.
+- Start with `concurrency: 1` and read every PR until they trust it.

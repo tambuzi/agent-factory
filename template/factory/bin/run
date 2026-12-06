@@ -1,0 +1,42 @@
+#!/usr/bin/env python3
+"""Run the factory headless: drain every task source's queue on Claude Code or Kiro.
+
+Usage:
+  run [--runtime claude|kiro] [--task KEY | --issue N] [--poll SECONDS]
+
+  --runtime   run every agent on this runtime (default: config.json `runtime`, per role)
+  --task KEY  run one task now: gh:12, jira:KG-123, local:<slug>, cmd:<ref>
+  --issue N   same as --task gh:N
+  --poll S    keep watching the queue every S seconds instead of exiting when it's empty
+
+Same pipeline, same files and same scripts as /factory in Claude Code, so either can
+resume the other's jobs. Every agent runs with its role's tools pre-approved: run it
+on a machine you trust with this repo's push access.
+"""
+
+import os
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+
+
+def main(argv):
+    if "-h" in argv or "--help" in argv:
+        print(__doc__.strip())
+        return 0
+    if "--runtime" in argv:
+        rt = argv[argv.index("--runtime") + 1]
+        if rt not in ("claude", "kiro"):
+            print("run: --runtime is claude or kiro", file=sys.stderr)
+            return 2
+        os.environ["FACTORY_RUNTIME"] = rt
+    issue = (argv[argv.index("--task") + 1] if "--task" in argv
+             else argv[argv.index("--issue") + 1] if "--issue" in argv else None)
+    poll = float(argv[argv.index("--poll") + 1]) if "--poll" in argv else 0
+    from factory_core import driver
+    return driver.run(task=issue, poll=poll)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
