@@ -170,8 +170,9 @@ def install(project, force, claude, kiro, wire, labels, jira=None):
 
     if labels:
         for name, color, desc in LABELS:
-            res = sh(["gh", "label", "create", name, "--color", color, "--description", desc, "--force"], cwd=project)
-            print(f"label {name}: {'ok' if res.returncode == 0 else res.stderr.strip()}")
+            res = sh(["gh", "label", "create", name, "--color", color, "--description", desc], cwd=project)
+            exists = "already exists" in (res.stderr or "")
+            print(f"label {name}: {'created' if res.returncode == 0 else 'exists, left as is' if exists else res.stderr.strip()}")
 
     print("\nNext:")
     print("  1. Fill factory/checks.sh with this project's test/lint/build commands (see INSTALL.md).")
