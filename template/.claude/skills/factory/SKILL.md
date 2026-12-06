@@ -44,7 +44,7 @@ queue and again at the end of a run; for each `COURIER <source>: <why>` line, sp
 
 ```
 job create         issue.md + context.md (agenticOS memory/lessons + graphskill repo map)
-intake (fable)     → ACCEPT (maybe rescoped) | NEEDS-INFO | REJECT, posted on the task
+intake (opus)      → ACCEPT (maybe rescoped) | NEEDS-INFO | REJECT, posted on the task
 route (script)     → reviewers + models + runtime per role, from config.json
 worktree           → factory/<job-id> from origin/<base>, indexed by graphskill
 spec-writer        → spec.md (criteria as a list and as Gherkin)

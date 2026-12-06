@@ -131,5 +131,4 @@ Then tell the user, in a few lines:
 - Every job ends as a PR. Approved PRs wait labeled `factory:approved` for them to
   merge; escalated ones are labeled `factory:needs-human`. Feedback goes through
   `/factory <words>` or `factory/bin/job feedback <n>`.
-- Intake runs on Fable once per issue, which can bill to usage credits.
 - Start with `concurrency: 1` and read every PR until they trust it.

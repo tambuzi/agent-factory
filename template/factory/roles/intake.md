@@ -1,7 +1,7 @@
 ---
 name: intake
 description: Factory step 1. Reads a task (GitHub issue, Jira ticket, inbox item...) and decides whether it is worth building and at what scope (ACCEPT, NEEDS-INFO or REJECT), rates its risk and surfaces, and writes intake.md.
-model: fable
+model: opus
 tools: read, write
 mcp: graphskill, aos
 ---

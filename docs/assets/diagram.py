@@ -25,7 +25,7 @@ THEMES = {
 W, H = 1200, 560
 STAGE_Y, STAGE_H, STAGE_W, STEP, X0 = 96, 64, 96, 111, 300
 STAGES = [  # title, subtitle, kind
-    ("Intake", "Fable · triage", "agent"),
+    ("Intake", "Opus · triage", "agent"),
     ("Route", "picks reviewers", "script"),
     ("Spec", "spec + Gherkin", "agent"),
     ("Build", "commits · PR", "agent"),

@@ -30,7 +30,7 @@ All three are optional at run time. `factory/bin/doctor` reports them.
 ```
 task (gh / jira / local / cmd, labeled or queued)
   → job create        issue.md + context.md (aos context, graphskill map, local lessons)
-  → intake (fable)    ACCEPT | NEEDS-INFO | REJECT, risk + surfaces; answered on the task
+  → intake (opus)     ACCEPT | NEEDS-INFO | REJECT, risk + surfaces; answered on the task
   → route (script)    reviewers + models + runtime per role
   → worktree          factory/<id> from origin/<base>; graphskill index
   → spec-writer       spec.md, criteria as a list and as Gherkin

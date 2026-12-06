@@ -19,7 +19,7 @@ every job that needed correcting teaches the next one.
 1. **A task arrives** from any source and lands in one queue. The factory writes `issue.md`
    (the task, quoted as data) and `context.md` (team memory and lessons from agenticOS,
    a code map from graphskill).
-2. **Intake** (Fable) decides: build it (maybe rescoped), ask the author a question on
+2. **Intake** (Opus) decides: build it (maybe rescoped), ask the author a question on
    the task, or reject it. It rates risk and surfaces, and a script **routes** the
    reviewers, their models and each role's runtime.
 3. **Spec** writes testable acceptance criteria. **Build** implements them in its own
