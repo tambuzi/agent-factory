@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Draw the README diagram in GitHub's light and dark themes.
 
-    python3 docs/assets/diagram.py      → docs/assets/factory-light.svg, factory-dark.svg
+    python3 docs/assets/diagram.py      → docs/assets/factory-flow-light.svg, factory-flow-dark.svg
 """
 
 from html import escape
@@ -183,5 +183,5 @@ def svg(t):
 
 if __name__ == "__main__":
     for name, theme in THEMES.items():
-        (OUT / f"factory-{name}.svg").write_text(svg(theme))
-        print(OUT / f"factory-{name}.svg")
+        (OUT / f"factory-flow-{name}.svg").write_text(svg(theme))
+        print(OUT / f"factory-flow-{name}.svg")

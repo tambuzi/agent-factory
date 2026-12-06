@@ -9,8 +9,8 @@ every job that needed correcting teaches the next one.
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/factory-dark.svg">
-    <img alt="Tasks from GitHub, Jira, a local inbox or your own script enter one queue, then flow through Intake, Route, Spec, Build, Gate, Review, Approve and Ship to a pull request linked to the task. Gate failures and review changes loop back to Build. agenticOS feeds memory and lessons to intake, graphskill feeds the code graph to spec and build, and qa-review feeds the gate and the reviewers. After each job, Learn sends lessons back into agenticOS. It runs on Claude Code, Kiro, headless or from the web view." src="docs/assets/factory-light.svg" width="100%">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/factory-flow-dark.svg">
+    <img alt="Tasks from GitHub, Jira, a local inbox or your own script enter one queue, then flow through Intake, Route, Spec, Build, Gate, Review, Approve and Ship to a pull request linked to the task. Gate failures and review changes loop back to Build. agenticOS feeds memory and lessons to intake, graphskill feeds the code graph to spec and build, and qa-review feeds the gate and the reviewers. After each job, Learn sends lessons back into agenticOS. It runs on Claude Code, Kiro, headless or from the web view." src="docs/assets/factory-flow-light.svg" width="100%">
   </picture>
 </p>
 
