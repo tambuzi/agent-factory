@@ -16,8 +16,10 @@ for roles routed to Kiro; `factory/bin/run` uses it for every role.
 
 import json
 import os
+import re
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
@@ -67,6 +69,40 @@ def prompt_for(job, role, note):
     return " ".join(parts)
 
 
+# The one file each role must write, and the pattern its first line must match.
+FIRST_LINE = {
+    "intake": r"DECISION: (ACCEPT|NEEDS-INFO|REJECT)",
+    "spec-writer": r"# .+",
+    "builder": r"STATUS: (READY|BLOCKED)",
+    "approver": r"(APPROVE|ESCALATE)",
+    "learner": r"LEARNED: \d+",
+    "reviewer": r"VERDICT: (PASS|CHANGES)",
+}
+
+
+def output_for(job, role):
+    d = JOBS / job["id"]
+    if role.startswith("reviewer-"):
+        return d / f"round-{job['round']}" / f"review-{role[len('reviewer-'):]}.md", FIRST_LINE["reviewer"]
+    name = {"intake": "intake.md", "spec-writer": "spec.md", "builder": "build.md",
+            "approver": "decision.md", "learner": "learn.md"}.get(role)
+    return (d / name, FIRST_LINE[role]) if name else (None, None)
+
+
+def written_since(path, started):
+    return path is not None and path.exists() and path.stat().st_mtime >= started - 1
+
+
+def salvage(text, pattern):
+    """The reply as a file, when it is one: drop chatter before the first line that matches."""
+    lines = (text or "").strip().splitlines()
+    for i, line in enumerate(lines):
+        if re.fullmatch(pattern, line.strip()):
+            body = "\n".join(lines[i:]).strip()
+            return body + "\n" if len(lines) - i > 1 else None
+    return None
+
+
 def model_for(job, role):
     if role.startswith("reviewer-"):
         return ((job.get("agents") or {}).get("reviewers") or {}).get(role[len("reviewer-"):])
@@ -93,20 +129,46 @@ def main(argv):
     resume = role == "builder" and not fresh and session.get("runtime") == runtime and bool(session.get("id"))
     if runtime == "kiro" and role == "builder" and job["round"] > 1 and not fresh:
         resume = True
+    out_path, pattern = output_for(job, role)
+    started = time.time()
     try:
         res = runtimes.invoke(role, prompt_for(job, role, note), job_folder=JOBS / job["id"], cwd=cwd,
                               model=model_for(job, role), runtime=runtime,
                               session_id=session.get("id") if resume else None, resume=resume)
+        record(job, role, res)
+        if res.exit_code == 0 and out_path and not written_since(out_path, started):
+            body = salvage(res.text, pattern)
+            if body:
+                out_path.parent.mkdir(parents=True, exist_ok=True)
+                out_path.write_text(body)
+                print(f"agent: {role} replied with its file instead of writing it; saved {out_path.name}",
+                      file=sys.stderr)
+            else:
+                nudge = (f"You finished without writing {out_path}. Write it now, in the format your "
+                         f"instructions give (its first line must match `{pattern}`), then reply with that first line.")
+                res = runtimes.invoke(role, nudge, job_folder=JOBS / job["id"], cwd=cwd, model=model_for(job, role),
+                                      runtime=runtime, session_id=res.session_id, resume=True)
+                record(job, role, res)
+                if res.exit_code == 0 and not written_since(out_path, started):
+                    body = salvage(res.text, pattern)
+                    if body:
+                        out_path.parent.mkdir(parents=True, exist_ok=True)
+                        out_path.write_text(body)
     except Refused as e:
         die(str(e))
+    if out_path and not written_since(out_path, started) and res.exit_code == 0:
+        print(f"agent: {role} did not write {out_path.name}", file=sys.stderr)
+    print(res.reply or f"(no reply; exit {res.exit_code})")
+    sys.exit(0 if res.exit_code == 0 else 1)
+
+
+def record(job, role, res):
     job_bin = str(BIN / "job")
     if res.session_id and role == "builder":
         subprocess.run([job_bin, "session", job["id"], role, res.runtime, res.session_id], capture_output=True)
     subprocess.run([job_bin, "cost", job["id"], json.dumps({
         "role": role, "runtime": res.runtime, "model": res.model, "round": job["round"],
         "cost_usd": res.cost_usd, "exit": res.exit_code})], capture_output=True)
-    print(res.reply or f"(no reply; exit {res.exit_code})")
-    sys.exit(0 if res.exit_code == 0 else 1)
 
 
 def courier(role, note):

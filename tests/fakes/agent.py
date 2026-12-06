@@ -26,6 +26,14 @@ with open(job / "agent-calls.log", "a") as f:
     f.write(f"{role}\t{prompt}\n")
 
 
+if prompt.startswith("You finished without writing "):
+    path = Path(prompt[len("You finished without writing "):].split(". Write it now", 1)[0])
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("VERDICT: PASS\n\n## Summary\n- written after a nudge\n")
+    print("VERDICT: PASS")
+    sys.exit(0)
+
+
 def field(name):
     m = re.search(rf"{name}: (\S+?)\.(?: |$)", prompt)
     return m.group(1) if m else None
@@ -84,6 +92,10 @@ elif role == "builder":
                         "--title", prefix + "Add feature", "--body", link], check=True, capture_output=True)
     (job / "build.md").write_text(f"STATUS: READY\n\n# Build\n\n## Summary\n- round {n}\n")
     print("STATUS: READY")
+elif role.startswith("reviewer-") and role[len("reviewer-"):] in sc.get("reply_only", []):
+    print(f"Here is my review.\n\nVERDICT: PASS\n\n## Summary\n- replied instead of writing\n\n## Findings\nNone.")
+elif role.startswith("reviewer-") and role[len("reviewer-"):] in sc.get("silent", []):
+    print("Done reviewing.")
 elif role.startswith("reviewer-"):
     r, n = role[len("reviewer-"):], rnd("Review")
     v = sc.get("reviews", {}).get(r, {}).get(str(n), "PASS")

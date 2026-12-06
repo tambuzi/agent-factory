@@ -171,3 +171,15 @@ def test_dashboard_index_lists_jobs(project):
     index = json.loads((project.root / "factory" / "jobs" / "index.json").read_text())
     assert index["jobs"] == [job_id]
     sh(["git", "check-ignore", "factory/jobs/x", ".worktrees/x"], project.root)
+
+
+def test_a_reviewer_that_replies_instead_of_writing_is_salvaged_or_nudged(project):
+    project.scene(surfaces="ui", reply_only=["ux"], silent=["ui"])
+    project.add_issue(1)
+    run(project, "--issue", "1")
+    job = project.job(project.jobs()[0])
+    assert job["stage"] == "ready", job
+    rd = project.root / "factory" / "jobs" / job["id"] / "round-1"
+    ux = (rd / "review-ux.md").read_text()
+    assert ux.startswith("VERDICT: PASS") and "replied instead of writing" in ux and "Here is my review" not in ux
+    assert "written after a nudge" in (rd / "review-ui.md").read_text()

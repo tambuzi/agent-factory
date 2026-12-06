@@ -30,9 +30,10 @@ MCP_SERVERS = ("graphskill", "aos", "qa-review")
 
 class Result:
     def __init__(self, reply: str, cost_usd: Optional[float], session_id: Optional[str],
-                 exit_code: int, runtime: str, model: Optional[str]):
+                 exit_code: int, runtime: str, model: Optional[str], text: str = ""):
         self.reply, self.cost_usd, self.session_id = reply, cost_usd, session_id
         self.exit_code, self.runtime, self.model = exit_code, runtime, model
+        self.text = text or reply  # the agent's whole final message
 
 
 def _settings(runtime: str) -> dict:
@@ -88,23 +89,23 @@ def invoke(role: str, prompt: str, *, job_folder: Path, cwd: Path, model: Option
     fake = os.environ.get("FACTORY_FAKE_AGENT")
     if fake:
         res = run(shlex.split(fake) + [role, prompt], cwd=cwd, check=False, env=env, timeout=600)
-        return Result(_last_line(res.stdout), 0.0, None, res.returncode, "fake", model)
+        return Result(_last_line(res.stdout), 0.0, None, res.returncode, "fake", model, res.stdout)
 
     if runtime == "claude":
-        sid = session_id or (str(uuid.uuid4()) if role == "builder" else None)
+        sid = session_id or str(uuid.uuid4())
         argv = claude_argv(role, prompt, model, sid, resume)
         res = run(argv, cwd=cwd, check=False, env=env, timeout=_timeout("claude"))
         try:
             data = json.loads(res.stdout)
-            reply = _last_line(str(data.get("result", "")))
-            return Result(reply, data.get("total_cost_usd"), data.get("session_id") or sid,
-                          res.returncode if not data.get("is_error") else 1, "claude", model)
+            text = str(data.get("result", ""))
+            return Result(_last_line(text), data.get("total_cost_usd"), data.get("session_id") or sid,
+                          res.returncode if not data.get("is_error") else 1, "claude", model, text)
         except (json.JSONDecodeError, AttributeError):
             return Result(_last_line(res.stdout or res.stderr), None, sid, res.returncode or 1, "claude", model)
 
     if runtime == "kiro":
         argv = kiro_argv(role, prompt, model, resume)
         res = run(argv, cwd=cwd, check=False, env=env, timeout=_timeout("kiro"))
-        return Result(_last_line(res.stdout), None, None, res.returncode, "kiro", model)
+        return Result(_last_line(res.stdout), None, None, res.returncode, "kiro", model, res.stdout)
 
     raise Refused(f"unknown runtime {runtime!r}: use claude or kiro")
