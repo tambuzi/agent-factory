@@ -73,15 +73,14 @@ task (gh / jira / local / cmd, labeled or queued)
 | Installer: off-PATH tool detection, `--jira` MCP wiring | Done |
 | Tests: 43 passing on Python 3.9 (fake gh, fake runtime, fake Jira MCP and REST, local serve) | Done |
 | Push to github.com/tambuzi/agent-factory | Done |
-| Live run on Knowledge-Graph issue #332 (Claude runtime) | Done: PR #333 approved in one round, merged by a human; $1.60, 11 min |
+| Live run on a pilot repo (Claude runtime) | Done: one PR approved in one round, merged by a human; $1.60, 11 min |
 | Fixes from the live run: salvage/nudge agents that skip their file; installer keeps existing labels; code reviewer clears qa-review flags | Done |
-| Gate serves the job's branch locally (`factory/serve.sh`) for qa-review full; Knowledge-Graph API smoke test passes against it | Done |
+| Gate serves the job's branch locally (`factory/serve.sh`) for qa-review full; verified with an API smoke test on the pilot | Done |
 
 ## Next, for the team
 
-1. **Merge `agent-factory` into Knowledge-Graph's `main`**, then set `base_branch` back to `main`.
-2. **Report to qa-review:** its shell rule flags every JavaScript template literal with `${` (false positive).
-3. **Sign in to the Atlassian MCP** in Claude Code (`/mcp`) or Kiro, then run `factory/bin/sources sync`.
+1. **Report to qa-review:** its shell rule flags every JavaScript template literal with `${` (false positive).
+2. **Sign in to the Atlassian MCP** in Claude Code (`/mcp`) or Kiro, then run `factory/bin/sources sync`.
 
 ## Known risks
 
