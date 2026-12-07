@@ -50,9 +50,13 @@ def placeholder() -> bool:
     return "has no serve command yet" in script().read_text() if script().exists() else True
 
 
+# The app is on 127.0.0.1: never ask a proxy (HTTP_PROXY, macOS system settings) for it.
+_DIRECT = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
 def _answers(url: str) -> bool:
     try:
-        with urllib.request.urlopen(url, timeout=3) as r:
+        with _DIRECT.open(url, timeout=3) as r:
             return r.status < 500
     except urllib.error.HTTPError as e:
         return e.code < 500

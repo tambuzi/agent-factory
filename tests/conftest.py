@@ -46,9 +46,9 @@ class Project:
         for k, v in changes.items():
             cfg[k] = v
         p.write_text(json.dumps(cfg, indent=2))
-        sh(["git", "add", "factory/config.json"], self.root)
-        sh(["git", "commit", "-q", "-m", "config"], self.root)
-        sh(["git", "push", "-q", "origin", "main"], self.root)
+        sh(["git", "add", "factory/config.json"], self.root, self.env)
+        sh(["git", "commit", "-q", "-m", "config"], self.root, self.env)
+        sh(["git", "push", "-q", "origin", "main"], self.root, self.env)
 
     def job(self, job_id):
         return json.loads((self.root / "factory" / "jobs" / job_id / "job.json").read_text())

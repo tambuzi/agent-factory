@@ -167,7 +167,8 @@ import json, sys, urllib.request
 a = sys.argv[1:]
 if a[0] == "run":
     host = a[a.index("--host") + 1] if "--host" in a else None
-    body = urllib.request.urlopen(host + "/health.txt", timeout=5).read().decode().strip() if host else "no host"
+    direct = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    body = direct.open(host + "/health.txt", timeout=5).read().decode().strip() if host else "no host"
     print(json.dumps({"id": "r1", "verdict": "pass", "reasons": [f"{host} said {body}"]}))
     sys.exit(0)
 print("QA " + a[0].upper())
@@ -189,7 +190,7 @@ def test_gate_serves_the_worktree_for_qa_review_full(project, tmp_path):
     d = project.root / "factory" / "jobs" / job_id
     checks = (d / "round-1" / "checks.md").read_text()
     port = 5100 + 10 * int(job_id.split("-")[0]) + 5
-    assert checks.startswith("GATE: PASS"), checks
+    assert checks.startswith("GATE: PASS"), checks + (d / "round-1" / "serve.log").read_text()
     assert f"http://127.0.0.1:{port} said job {job_id}" in checks
     import socket
     with socket.socket() as s:
