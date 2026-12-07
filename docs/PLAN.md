@@ -71,10 +71,11 @@ task (gh / jira / local / cmd, labeled or queued)
 | Task sources: github, jira (mcp + rest), local, command | Done |
 | Dashboard server with task form | Done |
 | Installer: off-PATH tool detection, `--jira` MCP wiring | Done |
-| Tests: 39 passing on Python 3.9 (fake gh, fake runtime, fake Jira MCP and REST) | Done |
+| Tests: 43 passing on Python 3.9 (fake gh, fake runtime, fake Jira MCP and REST, local serve) | Done |
 | Push to github.com/tambuzi/agent-factory | Done |
 | Live run on Knowledge-Graph issue #332 (Claude runtime) | Done: PR #333 approved in one round, merged by a human; $1.60, 11 min |
 | Fixes from the live run: salvage/nudge agents that skip their file; installer keeps existing labels; code reviewer clears qa-review flags | Done |
+| Gate serves the job's branch locally (`factory/serve.sh`) for qa-review full; Knowledge-Graph API smoke test passes against it | Done |
 
 ## Next, for the team
 
@@ -87,4 +88,5 @@ task (gh / jira / local / cmd, labeled or queued)
 - Kiro CLI flags and agent JSON have not been verified against a live `kiro-cli`, which isn't installed here.
 - Atlassian MCP tool names vary by version. The courier is told the operations, not hard-coded tool names.
 - Claude subagent `tools:` with `mcp__<server>` entries is unverified.
+- Served apps share backing services (test database, cache) across jobs. Keep concurrency low where jobs write to them.
 - Headless runs pre-approve each role's tools. Run them on a machine you trust.

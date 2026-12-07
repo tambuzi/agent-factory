@@ -204,3 +204,11 @@ def test_gate_fails_when_the_local_app_doesnt_start(project, tmp_path):
     checks = (d / "round-1" / "checks.md").read_text()
     assert checks.startswith("GATE: FAIL") and "serve.sh exited with 3" in checks
     assert "boom" in (d / "round-1" / "serve.log").read_text()
+
+
+def test_doctor_warns_when_nothing_uses_the_served_app(project, tmp_path):
+    serve_project(project, tmp_path, "#!/usr/bin/env bash\nexec sleep 60\n")
+    out = project.bin("doctor", check=False).stdout
+    assert "warn  qa-review host checks" in out
+    (project.root / ".qa-review.yaml").write_text('checks:\n  - {name: smoke, kind: api, cmd: "curl -f {host}/"}\n')
+    assert "ok    qa-review host checks: found" in project.bin("doctor", check=False).stdout

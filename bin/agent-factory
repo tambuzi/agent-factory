@@ -177,7 +177,7 @@ def install(project, force, claude, kiro, wire, labels, jira=None):
 
     print("\nNext:")
     print("  1. Fill factory/checks.sh with this project's test/lint/build commands (see INSTALL.md).")
-    print("     For e2e/API tests (qa-review full), fill factory/serve.sh too: the gate runs the app locally.")
+    print("     For e2e/API tests (qa-review full), fill factory/serve.sh and a {host} check in .qa-review.yaml.")
     print("  2. Tailor the <!-- INSTALL: --> lines in factory/roles/*.md, then run factory/bin/render.")
     print("  3. factory/bin/doctor")
     print("  4. Commit and push to the base branch. Send tasks: label a GitHub issue `factory`,")

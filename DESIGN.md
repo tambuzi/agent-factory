@@ -109,7 +109,9 @@ own port, waits for `serve.health` to answer, runs qa-review with
 `--host http://127.0.0.1:<port>`, then stops the script's process group and runs
 `serve.stop` if set. Each job gets its own port and `COMPOSE_PROJECT_NAME`, so
 concurrent jobs don't collide. It runs only when `checks.sh` passed, and an app that
-doesn't come up fails the gate with `round-N/serve.log` for the builder. Local hosts
+doesn't come up fails the gate with `round-N/serve.log` for the builder. The app is
+per job; backing services (database, cache) usually aren't, and are shared test
+instances, which is why concurrency stays low on projects that write to them. Local hosts
 also mean qa-review's attack battery is allowed, and nothing touches a shared
 environment. A fixed URL in `host` (a preview or staging) still works as before.
 

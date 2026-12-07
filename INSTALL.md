@@ -56,6 +56,15 @@ app on `$PORT` and set `serve.stop` to `docker compose down -v`
 that answers once the app is ready. Check it by hand:
 `PORT=5199 bash factory/serve.sh` from the repo root, then `curl http://127.0.0.1:5199/<health>`.
 
+In `full` mode qa-review also runs every check it auto-detects (the whole test suite,
+lint...), which `checks.sh` already ran. Avoid running them twice: give the project a
+`.qa-review.yaml` whose `checks:` list only what needs the app, each taking `{host}`
+(for example an API smoke script: `cmd: "bash tests/smoke/api-smoke.sh {host}"`,
+`kind: api`), plus `qa.playwright` / `qa.openapi` if the project has them. Without at
+least one such check, serving the app buys nothing: keep mode `rules`. Run the smoke
+script on the base branch first; it must pass there. If backing services are shared
+by all jobs, keep `concurrency: 1` or make sure jobs don't trip over each other's data.
+
 **`factory/config.json`.**
 
 - `merge_method`: one the repo allows

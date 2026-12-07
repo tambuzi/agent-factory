@@ -8,15 +8,23 @@
 # `serve.stop` from config.json if set).
 #
 # Environment: PORT (listen on it, on 127.0.0.1), FACTORY_HOST, FACTORY_JOB, and
-# COMPOSE_PROJECT_NAME (unique per job, for docker compose). checks.sh has already
-# run in this worktree, so dependencies are installed.
+# COMPOSE_PROJECT_NAME (unique per job, for docker compose). checks.sh has run in this
+# worktree, but if it skips parts by changed path, install what the app needs here.
 #
-# Don't daemonize (no `-d`, no `&` and exit): the gate stops the app by stopping this
-# process. Use a test database or seed data, never a shared or production one.
+# Don't daemonize the app itself (no `&` and exit): the gate stops it by stopping this
+# process. Backing services (database, cache) may be started detached and shared by
+# all jobs; then unset COMPOSE_PROJECT_NAME if the compose file has fixed
+# `container_name`s. Use a test database or seed data, never a shared dev or
+# production one.
 #
 # Replace the two lines below with this project's start command, e.g.:
 #
 #   exec php artisan serve --host=127.0.0.1 --port="$PORT"
+#
+#   # shared test services, then the branch's app on the built-in server
+#   unset COMPOSE_PROJECT_NAME
+#   docker compose up -d --wait redis db-test
+#   exec php -S "127.0.0.1:$PORT" -t public public/index.php
 #
 #   exec npm run dev -- --host 127.0.0.1 --port "$PORT" --strictPort
 #
