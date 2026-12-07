@@ -101,6 +101,18 @@ the last session in the working directory. Running the builder from its worktree
   The default mode `rules` (`--no-checks`) adds security rules and impact without
   running the tests twice; `quick`/`full` add its own test selection and e2e/API runs.
 
+**The app under test runs locally, from the job's worktree.** qa-review's e2e, API and
+UAC checks expect a live environment (a host). A job has none: its code exists only on
+its branch. With `qa_review.mode: "full"` and `host: "local"`, the gate starts the app
+itself with `factory/serve.sh` (the main checkout's copy, like `checks.sh`) on the job's
+own port, waits for `serve.health` to answer, runs qa-review with
+`--host http://127.0.0.1:<port>`, then stops the script's process group and runs
+`serve.stop` if set. Each job gets its own port and `COMPOSE_PROJECT_NAME`, so
+concurrent jobs don't collide. It runs only when `checks.sh` passed, and an app that
+doesn't come up fails the gate with `round-N/serve.log` for the builder. Local hosts
+also mean qa-review's attack battery is allowed, and nothing touches a shared
+environment. A fixed URL in `host` (a preview or staging) still works as before.
+
 **The QA reviewer is a breaker.** qa-review's main lesson is that nobody grades their
 own work. `reviewer-qa` gets the spec's Gherkin criteria and the impact, writes attack
 tests in the job folder (never on the branch), and reports reproduced bugs. It is routed

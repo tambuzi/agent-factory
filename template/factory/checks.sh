@@ -6,8 +6,9 @@
 # modes, no prompts, nothing that rewrites files (no --fix, no snapshot updates).
 #
 # qa-review runs after this script (config.json integrations.qa_review), adding
-# security rules, impact analysis and, in "full" mode, e2e/API tests. Keep the
-# project's own test, lint, typecheck and build commands here.
+# security rules, impact analysis and, in "full" mode, e2e/API tests against the app
+# that factory/serve.sh starts from the worktree. Keep the project's own test, lint,
+# typecheck and build commands here.
 #
 # Replace the two lines below with this project's commands, e.g.:
 #

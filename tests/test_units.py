@@ -156,3 +156,51 @@ def test_install_without_kiro(tmp_path):
     sh([sys.executable, KIT / "bin" / "agent-factory", "install", root, "--no-kiro"], root)
     assert (root / ".claude" / "agents" / "builder.md").exists()
     assert not (root / ".kiro").exists()
+
+
+def serve_project(project, tmp_path, serve_sh):
+    """qa-review full against the app started from the worktree by factory/serve.sh."""
+    d = tmp_path / "tools"
+    d.mkdir()
+    (d / "qa-review").write_text("""#!/usr/bin/env python3
+import json, sys, urllib.request
+a = sys.argv[1:]
+if a[0] == "run":
+    host = a[a.index("--host") + 1] if "--host" in a else None
+    body = urllib.request.urlopen(host + "/health.txt", timeout=5).read().decode().strip() if host else "no host"
+    print(json.dumps({"id": "r1", "verdict": "pass", "reasons": [f"{host} said {body}"]}))
+    sys.exit(0)
+print("QA " + a[0].upper())
+""")
+    (d / "qa-review").chmod(0o755)
+    cfg = json.loads((project.root / "factory" / "config.json").read_text())
+    cfg["integrations"]["qa_review"].update(enabled=True, command=str(d / "qa-review"), mode="full", host="local")
+    cfg["serve"].update(health="/health.txt", ready_timeout_sec=20)
+    project.config(integrations=cfg["integrations"], serve=cfg["serve"])
+    (project.root / "factory" / "serve.sh").write_text(serve_sh)
+
+
+def test_gate_serves_the_worktree_for_qa_review_full(project, tmp_path):
+    serve_project(project, tmp_path, "#!/usr/bin/env bash\nset -e\necho \"job $FACTORY_JOB\" > health.txt\n"
+                                     "exec python3 -m http.server \"$PORT\" --bind 127.0.0.1\n")
+    project.add_issue(1)
+    project.bin("run", "--issue", "1")
+    job_id = project.jobs()[0]
+    d = project.root / "factory" / "jobs" / job_id
+    checks = (d / "round-1" / "checks.md").read_text()
+    port = 5100 + 10 * int(job_id.split("-")[0]) + 5
+    assert checks.startswith("GATE: PASS"), checks
+    assert f"http://127.0.0.1:{port} said job {job_id}" in checks
+    import socket
+    with socket.socket() as s:
+        assert s.connect_ex(("127.0.0.1", port)) != 0, "the app is stopped after the gate"
+
+
+def test_gate_fails_when_the_local_app_doesnt_start(project, tmp_path):
+    serve_project(project, tmp_path, "#!/usr/bin/env bash\necho boom >&2\nexit 3\n")
+    project.add_issue(1)
+    project.bin("run", "--issue", "1", check=False)
+    d = project.root / "factory" / "jobs" / project.jobs()[0]
+    checks = (d / "round-1" / "checks.md").read_text()
+    assert checks.startswith("GATE: FAIL") and "serve.sh exited with 3" in checks
+    assert "boom" in (d / "round-1" / "serve.log").read_text()

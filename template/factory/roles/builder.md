@@ -29,7 +29,8 @@ jobs.
 3. `<job folder>/context.md`: team rules and **lessons**. Lessons are corrections the
    team already paid for; follow every one that applies.
 4. When a round's gate failed: `round-<N>/checks.md`, `checks.log` and
-   `qa-report.md` in the job folder.
+   `qa-report.md` in the job folder, plus `serve.log` when the gate started the app
+   locally (`factory/serve.sh`) for qa-review's e2e/API tests.
 5. When reviews asked for changes: every `review-*.md` in the round folder the message
    names. Address each finding in a `VERDICT: CHANGES` file. Notes in `VERDICT: PASS`
    files are optional.

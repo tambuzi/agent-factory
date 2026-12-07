@@ -44,6 +44,18 @@ build, whichever the project has. Find them in `AGENTS.md`, `CLAUDE.md`,
 with a job's worktree as its working directory. It must be non-interactive, must not
 rewrite files, and must exit non-zero on any failure. Keep `set -euo pipefail`.
 
+**`factory/serve.sh`** (only when the project has e2e, API or UAC tests that need the
+app running). The gate starts the job's branch locally with it, runs qa-review against
+`http://127.0.0.1:$PORT`, and stops it. Replace the placeholder with the command that
+starts the app in the foreground on `$PORT`, bound to 127.0.0.1, against a test
+database or seed data, never a shared one. Find it in `AGENTS.md`, `package.json`,
+`composer.json`, `Makefile` or `docker-compose.yml`. For docker compose, publish the
+app on `$PORT` and set `serve.stop` to `docker compose down -v`
+(`COMPOSE_PROJECT_NAME` is already unique per job). Then set
+`integrations.qa_review.mode: "full"`, `host: "local"`, and `serve.health` to a path
+that answers once the app is ready. Check it by hand:
+`PORT=5199 bash factory/serve.sh` from the repo root, then `curl http://127.0.0.1:5199/<health>`.
+
 **`factory/config.json`.**
 
 - `merge_method`: one the repo allows
@@ -60,8 +72,9 @@ rewrite files, and must exit non-zero on any failure. Keep `set -euo pipefail`.
 - `runtimes.kiro.models`: Kiro model ids for the Claude aliases the roles use, if the
   team wants specific models in Kiro (null = Kiro's default).
 - `integrations.qa_review.mode`: `rules` (default), or `quick`/`full` when the project
-  has Playwright or an OpenAPI spec and qa-review should run them; set `host` for
-  `full`. Keep `auto_merge: false` until the user asks.
+  has Playwright or an OpenAPI spec and qa-review should run them. For `full`, set
+  `host` to `"local"` (the gate serves the branch with `factory/serve.sh`) or to a
+  fixed preview URL. Keep `auto_merge: false` until the user asks.
 - `protected_paths`: keep the factory entries. Add a path only when no job should ever
   change it. Don't add tests.
 - `ports.base`: move it if the project already uses ports 5100–5199.

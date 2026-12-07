@@ -75,6 +75,11 @@ def main():
     checks = (FACTORY / "checks.sh").read_text()
     line("FAIL" if "has no checks yet" in checks else "ok", "checks.sh",
          "still the placeholder: add the repo's test/lint/build commands" if "has no checks yet" in checks else "configured")
+    from factory_core import serve
+    if serve.wanted():
+        line("FAIL" if serve.placeholder() else "ok", "serve.sh",
+             "still the placeholder: qa-review full with host \"local\" needs the project's start command"
+             if serve.placeholder() else f"starts the app for qa-review full (health {serve.settings().get('health', '/')})")
     ok, out = cmd_ok(["git", "-C", str(REPO), "check-ignore", "factory/jobs/x", ".worktrees/x"])
     line("ok" if ok else "FAIL", ".gitignore", "factory/jobs/ and .worktrees/ ignored" if ok else "add /factory/jobs/ and /.worktrees/")
     try:

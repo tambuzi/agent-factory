@@ -111,8 +111,15 @@
       "timeout_min": 30
     }
   },
+  "serve": {
+    "cmd": "serve.sh",
+    "health": "/",
+    "ready_timeout_sec": 180,
+    "stop": null
+  },
   "protected_paths": [
     "factory/checks.sh",
+    "factory/serve.sh",
     "factory/config.json",
     "factory/bin/*",
     "factory/lib/*",

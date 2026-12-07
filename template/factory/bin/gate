@@ -11,7 +11,9 @@ PASS needs all three:
      change the checks it is judged by);
   2. no existing file under config.json `protected_paths` was modified or deleted;
   3. qa-review (when installed) doesn't return a failing verdict. Its report and its
-     review packet are saved next to checks.md for the reviewers.
+     review packet are saved next to checks.md for the reviewers. With qa_review mode
+     "full" and host "local", the branch's app is started first with the main
+     checkout's factory/serve.sh on the job's port and the tests run against it.
 """
 
 import fnmatch
@@ -22,7 +24,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 
-from factory_core import integrations  # noqa: E402
+from factory_core import integrations, serve  # noqa: E402
 from factory_core.common import CONFIG, FACTORY, JOBS, Refused, run, write_atomic  # noqa: E402
 
 CHECKS = FACTORY / "checks.sh"
@@ -60,6 +62,18 @@ def run_checks(worktree):
     return res.returncode, res.stdout + res.stderr, int(time.monotonic() - start)
 
 
+def run_qa(job_id, worktree, round_dir, prefix, checks_passed):
+    base = f"origin/{CONFIG.get('base_branch', 'main')}"
+    if not serve.wanted() or not integrations.available("qa_review") or not checks_passed:
+        return integrations.qa_run(worktree, base)
+    try:
+        with serve.local_app(worktree, job_id, round_dir / f"{prefix}serve.log") as host:
+            return integrations.qa_run(worktree, base, host=host)
+    except Refused as e:
+        note = f"qa-review full needs the app running locally, and it didn't start: {e}"
+        return integrations.QAResult("error", False, None, [str(e)], "", "", note)
+
+
 def gate(job_id, merge):
     job = json.loads((JOBS / job_id / "job.json").read_text())
     worktree = job["worktree"]
@@ -74,7 +88,7 @@ def gate(job_id, merge):
     write_atomic(round_dir / f"{name}.log", log)
 
     graph_note = integrations.index(Path(worktree))
-    qa = integrations.qa_run(Path(worktree), f"origin/{CONFIG.get('base_branch', 'main')}")
+    qa = run_qa(job_id, Path(worktree), round_dir, "merge-" if merge else "", code == 0)
     if qa is not None:
         prefix = "merge-" if merge else ""
         write_atomic(round_dir / f"{prefix}qa-report.md", qa.report_md or qa.note)

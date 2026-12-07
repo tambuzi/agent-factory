@@ -123,6 +123,7 @@ bin/agent-factory                 installer: install | doctor | files
 template/                         copied into a project
   factory/config.json             concurrency, rounds, runtimes, routing, integrations, protected paths
   factory/checks.sh               the project's checks (the installer's agent fills it in)
+  factory/serve.sh                starts the app from a job's worktree for qa-review e2e/API tests
   factory/roles/*.md              ONE source per agent, rendered for both runtimes
   factory/bin/job                 the only writer of job.json; refuses illegal moves
   factory/bin/gate                checks.sh + protected paths + qa-review → round-N/checks.md

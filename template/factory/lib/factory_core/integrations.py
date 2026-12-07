@@ -152,11 +152,14 @@ class QAResult:
         self.report_md, self.packet_md, self.note = report_md, packet_md, note
 
 
-def qa_run(worktree: Path, base: str, mode: Optional[str] = None) -> Optional[QAResult]:
+def qa_run(worktree: Path, base: str, mode: Optional[str] = None,
+           host: Optional[str] = None) -> Optional[QAResult]:
     """Run qa-review on the branch. None when qa-review is off.
 
     mode: "rules" (security rules + impact; checks.sh stays the test runner),
           "quick" (+ tests related to the change), "full" (+ e2e/API against `host`).
+    host: the URL the tests target. Default: config `host`, unless that is "local"
+          (the gate then starts the app with factory/serve.sh and passes its URL).
     """
     if not available("qa_review"):
         return None
@@ -168,8 +171,9 @@ def qa_run(worktree: Path, base: str, mode: Optional[str] = None) -> Optional[QA
         argv.append("--no-checks")
     else:
         argv += ["--level", "quick" if mode == "quick" else "full"]
-    if s.get("host") and mode == "full":
-        argv += ["--host", str(s["host"])]
+    host = host or (s.get("host") if s.get("host") != "local" else None)
+    if host and mode == "full":
+        argv += ["--host", str(host)]
     timeout = float(s.get("timeout_min", 30)) * 60
     try:
         res = run(argv, cwd=worktree, check=False, timeout=timeout)
