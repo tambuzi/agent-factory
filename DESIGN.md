@@ -52,9 +52,10 @@ Slack bot) plugs in as `<cmd> list | fetch | comment | reply | mark`.
 
 ## Stages
 
-`intake → spec → build → gate → review → approve → merging → (merged | ready)`, with
-`needs-info`, `needs-human` and `rejected` on the side. `ready` is new: an approved PR
-waiting for a human merge when `auto_merge` is off. The legal moves are `TRANSITIONS`
+`intake → spec → [spec-review] → build → gate → review → approve → merging → (merged | ready)`, with
+`needs-info`, `needs-human` and `rejected` on the side. `ready` is an approved PR
+waiting for a human merge when `auto_merge` is off; `spec-review` is a spec waiting
+for a human's approval when `spec_approval` is on. The legal moves are `TRANSITIONS`
 in `factory_core/jobs.py`.
 
 ## Decisions
@@ -131,6 +132,16 @@ transcript for agenticOS's own session learner.
 **Safer by default.** `auto_merge` is off: the approver's APPROVE syncs, re-gates and
 marks the PR ready and labeled, and a human merges. Turn it on per project once the
 factory has earned it.
+
+**The spec is checked and shown before it is built.** Every later step judges against
+spec.md, so a malformed one wastes a whole round. `job advance` refuses a spec without
+its sections, numbered criteria or Gherkin, and the driver gives the spec writer one
+chance to fix it. Then the spec's summary, criteria and assumptions are posted on the
+task, so its author sees what will be built before the PR exists. With
+`spec_approval` on, the job also parks in `spec-review` until someone approves it
+(`job approve-spec`) or sends changes (`job feedback` → `spec-feedback-<k>.md` → the
+spec writer revises). Product decisions then surface before any code, not at the
+approver.
 
 **Protected paths cover the factory.** The gate fails any branch that modifies the
 checks, the config, the scripts, the roles or the rendered agents. Tests are not

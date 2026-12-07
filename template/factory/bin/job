@@ -8,7 +8,8 @@ Usage:
   job answer <task>                 relay the author's answer to a needs-info question (stdin)
   job advance <job> <stage>         move a job to <stage>, or refuse
   job merge <job>                   APPROVE → sync with the base, gate, then merge (auto_merge) or ready
-  job feedback <job>                needs-human|ready → build, with your feedback (stdin)
+  job approve-spec <job> [--note T] spec-review → build
+  job feedback <job>                spec-review → spec, or needs-human|ready → build, with your feedback (stdin)
   job reject <job>                  a waiting job → rejected, with your reason (stdin)
   job agents <job> <json>           record the routed agent set (called by factory/bin/route)
   job session <job> <role> <runtime> <id>   remember an agent session to resume (factory/bin/agent)
@@ -75,6 +76,8 @@ def main(argv):
             print(f"{job['id']}: {job['stage']} (round {job['round']})")
         elif cmd == "merge" and len(args) == 1:
             print(J.merge(J.resolve(args[0])))
+        elif cmd == "approve-spec" and len(args) in (1, 3) and (len(args) == 1 or args[1] == "--note"):
+            print(J.approve_spec(J.resolve(args[0]), args[2] if len(args) == 3 else ""))
         elif cmd == "feedback" and len(args) == 1:
             print(J.feedback(J.resolve(args[0]), sys.stdin.read()))
         elif cmd == "reject" and len(args) == 1:

@@ -99,7 +99,7 @@
 const COLUMNS = [
   ["Intake", ["intake", "needs-info"]],
   ["Building", ["spec", "build", "gate", "review", "approve", "merging"]],
-  ["Waiting on you", ["needs-human", "ready"]],
+  ["Waiting on you", ["spec-review", "needs-human", "ready"]],
   ["Done", ["merged", "rejected"]],
 ];
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));

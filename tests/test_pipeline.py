@@ -183,3 +183,49 @@ def test_a_reviewer_that_replies_instead_of_writing_is_salvaged_or_nudged(projec
     ux = (rd / "review-ux.md").read_text()
     assert ux.startswith("VERDICT: PASS") and "replied instead of writing" in ux and "Here is my review" not in ux
     assert "written after a nudge" in (rd / "review-ui.md").read_text()
+
+
+def test_spec_is_posted_on_the_task(project):
+    project.add_issue(1)
+    run(project, "--issue", "1")
+    comments = [c["body"] for c in project.gh_state()["issues"]["1"]["comments"]]
+    [spec] = [c for c in comments if "### Factory spec: Add feature" in c]
+    assert "1. feature.txt exists" in spec and "The file may be empty" in spec
+    assert "```gherkin" not in spec and "Building it now." in spec
+
+
+def test_malformed_spec_is_refused_and_fixed_once(project):
+    project.scene(bad_spec=True)
+    project.add_issue(1)
+    out = run(project, "--issue", "1").stdout
+    job_id = project.jobs()[0]
+    assert "spec refused" in out and "no ```gherkin block" in out
+    calls = (project.root / "factory" / "jobs" / job_id / "agent-calls.log").read_text()
+    assert "refused spec.md" in calls
+    assert project.job(job_id)["stage"] == "ready"
+
+
+def test_spec_approval_parks_then_feedback_then_approve(project):
+    project.config(spec_approval=True)
+    project.add_issue(1)
+    run(project, "--issue", "1")
+    job_id = project.jobs()[0]
+    d = project.root / "factory" / "jobs" / job_id
+    assert project.job(job_id)["stage"] == "spec-review" and project.job(job_id)["round"] == 0
+    assert "factory:needs-human" in project.gh_state()["issues"]["1"]["labels"]
+    assert "wait" in project.bin("job", "queue").stdout
+    # building is refused without an approval
+    assert project.bin("job", "advance", job_id, "build", check=False).returncode != 0
+    # changes go back to the spec writer, which revises and posts again
+    assert "spec-feedback-1.md" in project.bin("job", "feedback", "1", input="Name it FEATURE.txt.").stdout
+    run(project, "--issue", "1")
+    assert project.job(job_id)["stage"] == "spec-review"
+    assert "revised after feedback" in (d / "spec.md").read_text()
+    comments = [c["body"] for c in project.gh_state()["issues"]["1"]["comments"]]
+    assert any("### Factory spec (revised): Add feature" in c for c in comments)
+    # approval builds it
+    assert "spec approved" in project.bin("job", "approve-spec", "1").stdout
+    run(project, "--issue", "1")
+    job = project.job(job_id)
+    assert job["stage"] == "ready" and job["round"] == 1
+    assert "Build the spec." in (d / "agent-calls.log").read_text()

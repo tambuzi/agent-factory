@@ -17,7 +17,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import List, Optional, Tuple
 
-from .common import BIN, JOBS, first_line, header
+from .common import BIN, CONFIG, JOBS, WAITING, TERMINAL, first_line, header
 
 LOCK = threading.Lock()
 LEARN_STAGES = {"merged", "ready", "needs-human", "rejected"}
@@ -76,6 +76,15 @@ def build_note(job: dict) -> str:
     return "Build the spec."
 
 
+def spec_note(job: dict) -> str:
+    d = JOBS / job["id"]
+    notes = sorted(d.glob("spec-feedback-*.md"), key=lambda p: p.stat().st_mtime)
+    if notes and (d / "spec.md").exists() and notes[-1].stat().st_mtime >= (d / "spec.md").stat().st_mtime:
+        return (f"The user gave feedback on the spec: read {notes[-1].name}, revise spec.md to address it, "
+                "and keep its format.")
+    return ""
+
+
 def back_to_build(job_id: str) -> None:
     code, out = sh("job", "advance", job_id, "build")
     if code != 0 and "needs-human" in out:
@@ -114,7 +123,7 @@ def drive(job_id: str) -> str:
         job = job_json(job_id)
         stage = job["stage"]
         d = JOBS / job_id
-        if stage in {"needs-info", "needs-human", "ready", "merged", "rejected"}:
+        if stage in WAITING | TERMINAL:
             finish(job)
             return stage
 
@@ -133,8 +142,15 @@ def drive(job_id: str) -> str:
                 raise Stop(f"intake.md has no valid DECISION (got {decision!r})")
 
         elif stage == "spec":
-            say(f"{job_id}: spec-writer → {agent(job_id, 'spec-writer')}")
-            must("job", "advance", job_id, "build")
+            say(f"{job_id}: spec-writer → {agent(job_id, 'spec-writer', spec_note(job))}")
+            target = "spec-review" if CONFIG.get("spec_approval") else "build"
+            code, out = sh("job", "advance", job_id, target)
+            if code != 0:
+                say(f"{job_id}: spec refused: {out}")
+                fix = agent(job_id, "spec-writer", f"`factory/bin/job advance` refused spec.md: {out}. "
+                                                   "Fix spec.md in place and keep everything else.")
+                say(f"{job_id}: spec-writer → {fix}")
+                must("job", "advance", job_id, target)
 
         elif stage == "build":
             reply = agent(job_id, "builder", build_note(job), fresh=(job["round"] == 1 and not (d / "build.md").exists()))

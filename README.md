@@ -22,8 +22,9 @@ every job that needed correcting teaches the next one.
 2. **Intake** (Opus) decides: build it (maybe rescoped), ask the author a question on
    the task, or reject it. It rates risk and surfaces, and a script **routes** the
    reviewers, their models and each role's runtime.
-3. **Spec** writes testable acceptance criteria. **Build** implements them in its own
-   worktree and opens a draft PR linked to the task.
+3. **Spec** writes testable acceptance criteria, checked by a script and posted on the
+   task (with `spec_approval` on, a human approves it first). **Build** implements them
+   in its own worktree and opens a draft PR linked to the task.
 4. **Gate**, a script, runs your checks, refuses changes to the factory's own files,
    and asks qa-review for a verdict. A failure goes straight back to Build.
 5. **Review** runs the routed lenses in parallel (code, security, UX, UI, and a QA

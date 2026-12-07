@@ -119,7 +119,13 @@ Report one short line per transition, e.g. `004-dark-mode #12: gate PASS → rev
 - `NEEDS-INFO`: `factory/bin/job advance <id> needs-info`. The job parks.
 - `REJECT`: `factory/bin/job advance <id> rejected`.
 
-**spec.** Start `spec-writer` with `<header>`. Then `factory/bin/job advance <id> build`.
+**spec.** Start `spec-writer` with `<header>`, plus, when a `spec-feedback-<k>.md` is newer
+than `spec.md`: `The user gave feedback on the spec: read spec-feedback-<k>.md, revise
+spec.md to address it, and keep its format.` Then `factory/bin/job advance <id> build`,
+or `spec-review` when `config.json` has `spec_approval: true` (it checks spec.md's format
+and posts it on the task). If it refuses spec.md, resume `spec-writer` once with
+`` `factory/bin/job advance` refused spec.md: <its message>. Fix spec.md in place and keep everything else. ``
+and advance again. At `spec-review` the job parks until a human approves the spec.
 
 **build.** Start or resume the builder with
 `<header> Build round <N>. Port: <port>. PR title prefix: "<pr_title_prefix>". PR body first line: "<pr_link>".`
@@ -163,8 +169,8 @@ least one build round, and has no `learn.md` yet: run `factory/bin/learn <id> --
 On `LEARN: yes`, start `learner` with `<header> Retro: <repo>/factory/jobs/<id>/retro.md.`
 When it returns, run `factory/bin/learn <id> --store`.
 
-A job is finished for this run at `merged`, `rejected`, `needs-info`, `needs-human` or
-`ready`. A person can merge a job's PR at any stage; `factory/bin/job queue` then moves
+A job is finished for this run at `merged`, `rejected`, `needs-info`, `spec-review`,
+`needs-human` or `ready`. A person can merge a job's PR at any stage; `factory/bin/job queue` then moves
 the job to `merged`: stop any agents still running for it.
 
 ## /factory run
@@ -203,7 +209,11 @@ feature, ask.
   said, what it learned): answer from `factory/bin/job summary`, `job.json` and the
   job's files. Here you may read a file in full.
 - **What needs them**: `factory/bin/job queue`; for each `wait` line say what it waits
-  for (`decision.md` for needs-human, `intake.md` questions for needs-info, the PR for ready).
+  for (`spec.md` for spec-review, `decision.md` for needs-human, `intake.md` questions for needs-info, the PR for ready).
+- **Approving a spec** (`spec-review` job), only when the user says so:
+  `factory/bin/job approve-spec <n>`, then continue the job at **build**.
+- **Feedback on a `spec-review` job**: `factory/bin/job feedback <n>` with their words
+  verbatim on stdin; it writes `spec-feedback-<k>.md`. Continue at **spec**.
 - **Feedback on a `needs-human` or `ready` job**: pass their words verbatim on stdin,
   then go to **build** with
   `The user gave feedback: read feedback-<k>.md and address it, push, and update build.md for round <N>.`

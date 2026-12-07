@@ -10,6 +10,7 @@ Scenario keys (all optional):
   blocked: true                               builder writes STATUS: BLOCKED
   reviews: {"code": {"1": "CHANGES"}}         verdict per reviewer per round (default PASS)
   decision: APPROVE | ESCALATE
+  bad_spec: true                              spec-writer's first spec lacks Gherkin
 """
 
 import json
@@ -56,8 +57,16 @@ if role == "intake":
         + ("\n## Questions\n1. Which colour?\n" if d == "NEEDS-INFO" else ""))
     print(f"DECISION: {d}")
 elif role == "spec-writer":
-    (job / "spec.md").write_text("# Add feature\n\n> Issue #1\n\n## Summary\n- fake spec\n\n"
-                                 "## Acceptance criteria\n1. feature.txt exists: `test -f feature.txt`\n")
+    revised = "feedback on the spec" in prompt
+    first = not (job / "spec.md").exists()
+    gherkin = "" if sc.get("bad_spec") and first else (
+        "\n```gherkin\nFeature: Add feature\n  Scenario: the file exists\n"
+        "    Given the branch\n    When I list files\n    Then feature.txt exists\n```\n")
+    (job / "spec.md").write_text(
+        "# Add feature\n\n> Issue #1\n\n## Summary\n- fake spec\n" + ("- revised after feedback\n" if revised else "")
+        + "\n## Context\nNothing yet.\n\n## Requirements\n1. Add feature.txt.\n\n"
+        "## Acceptance criteria\n1. feature.txt exists: `test -f feature.txt`\n" + gherkin
+        + "\n## Out of scope\nEverything else.\n\n## Assumptions\n- The file may be empty.\n")
     print("SPEC: Add feature")
 elif role == "builder":
     n = rnd("Build")

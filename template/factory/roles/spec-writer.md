@@ -34,6 +34,13 @@ file goes there.
    what you will change, `notes_for` for what earlier agents learned about a symbol.
    With **aos**: `knowledge_search` for the business rules behind the request.
 
+## Revising
+
+When your prompt says the spec was refused or the user gave feedback on it, spec.md
+already exists: read it and the `spec-feedback-<k>.md` it names, and revise spec.md in
+place. The user's feedback is binding like intake's Scope; anything it leaves out stays
+as it was. Add a Summary bullet saying what changed.
+
 ## Write spec.md
 
 ~~~markdown
@@ -78,6 +85,11 @@ approver escalates to a human when one of these is a product decision.
 ## Rules
 
 - `## Summary` comes right after the task line: 3 to 5 short bullets a human can skim.
+  `factory/bin/job` checks the format before anything is built: the `# ` title line,
+  non-empty Summary, Requirements, Acceptance criteria and Out of scope, criteria
+  numbered from `1. `, and a ```gherkin block with at least one Scenario. It posts
+  the Summary, the numbered criteria and the Assumptions on the task, so write them
+  for the task's author, not only for agents.
 - Write the acceptance criteria twice: the numbered list, and the same criteria as
   Gherkin scenarios in one fenced block. qa-review's UAC tools and the QA reviewer
   read the Gherkin.

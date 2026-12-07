@@ -76,6 +76,9 @@ by all jobs, keep `concurrency: 1` or make sure jobs don't trip over each other'
   Atlassian MCP (`/mcp` in Claude Code); `"rest"` needs `JIRA_EMAIL` and
   `JIRA_API_TOKEN` (Cloud) or a bearer token (`auth: "bearer"`, `api: 2`, Server). For
   any other tracker, point `sources.command` at a script (see `factory/lib/factory_core/sources/command.py`).
+- `spec_approval`: `true` parks every job after the spec (`spec-review`) until someone
+  runs `factory/bin/job approve-spec <task>` or sends changes with `job feedback`. Off
+  by default; turn it on while the team is learning to trust the factory.
 - `runtime.default`: `claude` or `kiro`, whichever the team uses; `runtime.roles` to
   send single roles to the other one.
 - `runtimes.kiro.models`: Kiro model ids for the Claude aliases the roles use, if the

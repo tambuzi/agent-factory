@@ -27,7 +27,8 @@ CONCURRENCY = int(CONFIG.get("concurrency", 2))
 TRANSITIONS = {
     "intake": {"needs-info", "rejected", "spec"},
     "needs-info": {"intake", "rejected"},
-    "spec": {"build"},
+    "spec": {"build", "spec-review"},
+    "spec-review": {"build", "spec", "rejected"},
     "build": {"gate", "needs-human"},
     "gate": {"review", "build", "needs-human"},
     "review": {"approve", "build", "needs-human"},
@@ -306,6 +307,42 @@ def _last_round_rule(job: dict, stage: str) -> bool:
     return last
 
 
+SPEC_SECTIONS = ("Summary", "Requirements", "Acceptance criteria", "Out of scope")
+
+
+def spec_problems(path: Path) -> List[str]:
+    """What keeps spec.md from being built against; empty when it's fit."""
+    if not path.exists():
+        return ["spec.md doesn't exist"]
+    problems = [] if path.read_text().startswith("# ") else ["the first line isn't `# <short title>`"]
+    problems += [f"`## {h}` is missing or empty" for h in SPEC_SECTIONS if not section(path, h)]
+    criteria = section(path, "Acceptance criteria") or ""
+    if criteria and not re.search(r"^1\. ", criteria, re.M):
+        problems.append("the acceptance criteria aren't a numbered list")
+    if criteria and not re.search(r"^```gherkin\n.*?^\s*Scenario", criteria, re.M | re.S):
+        problems.append("the acceptance criteria have no ```gherkin block with a Scenario")
+    return problems
+
+
+def spec_digest(job: dict, waiting: bool) -> str:
+    """The spec as the task's author should see it: summary, criteria, assumptions."""
+    spec = job_dir(job["id"]) / "spec.md"
+    title = (first_line(spec) or "# Spec")[2:]
+    criteria = (section(spec, "Acceptance criteria") or "").split("```gherkin", 1)[0].strip()
+    parts = [f"### Factory spec{' (revised)' if job.get('spec_version', 1) > 1 else ''}: {title}",
+             section(spec, "Summary") or "", f"**Acceptance criteria**\n\n{criteria}"]
+    assumptions = section(spec, "Assumptions")
+    if assumptions and assumptions.strip(". ").lower() != "none":
+        parts.append(f"**Assumptions**\n\n{assumptions}")
+    if waiting:
+        parts.append(f"The factory waits for this spec to be approved before building: "
+                     f"`factory/bin/job approve-spec {job['id']}`, or send changes with "
+                     f"`factory/bin/job feedback {job['id']}`.")
+    else:
+        parts.append("Building it now.")
+    return "\n\n".join(p for p in parts if p)
+
+
 def advance(job: dict, stage: str) -> dict:
     old = job["stage"]
     require(stage in TRANSITIONS.get(old, set()) or (stage == "merged" and old not in TERMINAL),
@@ -356,8 +393,31 @@ def advance(job: dict, stage: str) -> dict:
         mark(job, "started")
 
     elif old == "spec":
-        require((d / "spec.md").exists(), "spec.md doesn't exist")
+        problems = spec_problems(d / "spec.md")
+        require(not problems, "spec.md isn't ready: " + "; ".join(problems))
+        review = bool(CONFIG.get("spec_approval"))
+        require(review == (stage == "spec-review"),
+                "config.json spec_approval is on: go to spec-review" if review else
+                "config.json spec_approval is off: go to build")
+        job["spec_version"] = job.get("spec_version", 0) + 1
+        tell(job, spec_digest(job, waiting=review))
+        if review:
+            mark(job, "needs-human")
+        else:
+            next_round(job)
+
+    elif old == "spec-review" and stage == "build":
+        approval = d / "spec-approval.md"
+        require(approval.exists() and approval.stat().st_mtime >= (d / "spec.md").stat().st_mtime,
+                "the spec isn't approved: use `job approve-spec`")
+        mark(job, "started")
         next_round(job)
+
+    elif old == "spec-review" and stage == "spec":
+        notes = sorted(d.glob("spec-feedback-*.md"), key=lambda p: p.stat().st_mtime)
+        require(notes and notes[-1].stat().st_mtime >= (d / "spec.md").stat().st_mtime,
+                "no feedback on the spec: use `job feedback`")
+        mark(job, "started")
 
     elif old == "build" and stage == "gate":
         status = first_line(d / "build.md")
@@ -522,6 +582,8 @@ def queue() -> List[tuple]:
                 replied_rows.append(("resume", key, j["id"], j["stage"], "author replied"))
             else:
                 other_rows.append(("wait", key, j["id"], j["stage"], "waiting for the author"))
+        elif j["stage"] == "spec-review":
+            other_rows.append(("wait", key, j["id"], j["stage"], "approve the spec (job approve-spec) or send changes (job feedback)"))
         elif j["stage"] == "needs-human":
             other_rows.append(("wait", key, j["id"], j["stage"],
                                f"merge PR #{j['pr']}, or give feedback" if j["pr"] else "give feedback"))
@@ -586,14 +648,30 @@ def merge(job: dict) -> str:
 
 
 def feedback(job: dict, text: str) -> str:
-    require(job["stage"] in {"needs-human", "ready"}, f"{job['id']} is in {job['stage']}, not needs-human or ready")
+    require(job["stage"] in {"spec-review", "needs-human", "ready"},
+            f"{job['id']} is in {job['stage']}, not spec-review, needs-human or ready")
     require(text.strip(), "no feedback on stdin")
     d = job_dir(job["id"])
+    if job["stage"] == "spec-review":
+        k = len(list(d.glob("spec-feedback-*.md"))) + 1
+        write_atomic(d / f"spec-feedback-{k}.md",
+                     f"# Spec feedback {k}\n\nFrom {who()} on spec version {job.get('spec_version', 1)}.\n\n{text.strip()}\n")
+        save(advance(sync(job), "spec"))
+        return f"{job['id']}: spec-feedback-{k}.md, back to the spec writer"
     k = len(list(d.glob("feedback-*.md"))) + 1
     write_atomic(d / f"feedback-{k}.md",
                  f"# Feedback {k}\n\nFrom {who()} while the job was {job['stage']}.\n\n{text.strip()}\n")
     save(advance(sync(job), "build"))
     return f"{job['id']}: feedback-{k}.md, round {job['round']}"
+
+
+def approve_spec(job: dict, note: str = "") -> str:
+    require(job["stage"] == "spec-review", f"{job['id']} is in {job['stage']}, not spec-review")
+    write_atomic(job_dir(job["id"]) / "spec-approval.md",
+                 f"APPROVED\n\nBy {who()} at {now()}, spec version {job.get('spec_version', 1)}.\n"
+                 + (f"\n{note.strip()}\n" if note.strip() else ""))
+    save(advance(sync(job), "build"))
+    return f"{job['id']}: spec approved, building round {job['round']}"
 
 
 def reject(job: dict, text: str) -> str:

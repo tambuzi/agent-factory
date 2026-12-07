@@ -22,10 +22,10 @@ BIN = FACTORY / "bin"
 ROLES = FACTORY / "roles"
 MARKER = "<!-- factory -->"
 
-STAGES = ("intake", "needs-info", "spec", "build", "gate", "review", "approve",
+STAGES = ("intake", "needs-info", "spec", "spec-review", "build", "gate", "review", "approve",
           "merging", "ready", "needs-human", "merged", "rejected")
 TERMINAL = {"merged", "rejected"}
-WAITING = {"needs-info", "needs-human", "ready"}
+WAITING = {"needs-info", "spec-review", "needs-human", "ready"}
 
 
 class Refused(Exception):

@@ -62,6 +62,10 @@ Everything goes through the scripts:
   EOF
   factory/bin/run --runtime kiro --task <task>
   ```
+- **Approve a spec** (job in `spec-review`, when `spec_approval` is on), only when
+  the user says so: `factory/bin/job approve-spec <task>`, then run the driver for that
+  task. **Changes to the spec**: `factory/bin/job feedback <task>` with their words on
+  stdin, then run the driver; the spec writer revises it.
 - **Answer a needs-info question**: `factory/bin/job answer <task>` with the answer on
   stdin, then run the driver for that task.
 - **Reject a waiting job**: `factory/bin/job reject <task>` with the reason on stdin.
