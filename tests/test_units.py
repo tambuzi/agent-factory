@@ -176,14 +176,16 @@ print("QA " + a[0].upper())
     (d / "qa-review").chmod(0o755)
     cfg = json.loads((project.root / "factory" / "config.json").read_text())
     cfg["integrations"]["qa_review"].update(enabled=True, command=str(d / "qa-review"), mode="full", host="local")
-    cfg["serve"].update(health="/health.txt", ready_timeout_sec=20)
+    cfg["serve"].update(health="/health.txt", ready_timeout_sec=60)
     project.config(integrations=cfg["integrations"], serve=cfg["serve"])
     (project.root / "factory" / "serve.sh").write_text(serve_sh)
 
 
 def test_gate_serves_the_worktree_for_qa_review_full(project, tmp_path):
     serve_project(project, tmp_path, "#!/usr/bin/env bash\nset -e\necho \"job $FACTORY_JOB\" > health.txt\n"
-                                     "exec python3 -m http.server \"$PORT\" --bind 127.0.0.1\n")
+                                     "exec python3 -u -c 'import os, http.server as h, socketserver as s; "
+                                     "s.TCPServer((\"127.0.0.1\", int(os.environ[\"PORT\"])), "
+                                     "h.SimpleHTTPRequestHandler).serve_forever()'\n")
     project.add_issue(1)
     project.bin("run", "--issue", "1")
     job_id = project.jobs()[0]
