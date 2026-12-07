@@ -71,10 +71,11 @@ task (gh / jira / local / cmd, labeled or queued)
 | Task sources: github, jira (mcp + rest), local, command | Done |
 | Dashboard server with task form | Done |
 | Installer: off-PATH tool detection, `--jira` MCP wiring | Done |
-| Tests: 43 passing on Python 3.9 (fake gh, fake runtime, fake Jira MCP and REST, local serve) | Done |
+| Tests: 46 passing (fake gh, fake runtime, fake Jira MCP and REST, local serve, spec checks); CI on Python 3.9 (Ubuntu, macOS) and 3.13 | Done |
 | Push to github.com/tambuzi/agent-factory | Done |
 | Live run on a pilot repo (Claude runtime) | Done: one PR approved in one round, merged by a human; $1.60, 11 min |
 | Fixes from the live run: salvage/nudge agents that skip their file; installer keeps existing labels; code reviewer clears qa-review flags | Done |
+| Spec step: format check with one fix attempt, spec posted on the task, optional `spec_approval` pause | Done |
 | Gate serves the job's branch locally (`factory/serve.sh`) for qa-review full; verified with an API smoke test on the pilot | Done |
 
 ## Next, for the team

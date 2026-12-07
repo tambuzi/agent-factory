@@ -1,5 +1,7 @@
 # agent-factory
 
+[![tests](https://github.com/tambuzi/agent-factory/actions/workflows/tests.yml/badge.svg)](https://github.com/tambuzi/agent-factory/actions/workflows/tests.yml)
+
 An agent factory for **Claude Code** and **Kiro**. Send it a task (a GitHub issue,
 a Jira ticket, a line in chat, a Kiro spec, the web form), run the factory, and agents
 decide whether it's worth building, write a spec, build it, gate it with your checks
