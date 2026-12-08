@@ -273,6 +273,8 @@ def sync(job: dict) -> dict:
     job["cost_usd"] = round(transcript_cost(job) + recorded_cost(job), 2)
     learn = d / "learn.md"
     job["learned"] = header(learn).get("LEARNED") if learn.exists() else job.get("learned")
+    job["notes"] = sorted(p.name for pattern in ("spec-approval.md", "spec-feedback-*.md", "feedback-*.md")
+                          for p in d.glob(pattern) if p.is_file())
     return job
 
 
@@ -803,12 +805,28 @@ def merge(job: dict) -> str:
         if not CONFIG.get("auto_merge"):
             save(advance(sync(job), "ready"))
             return f"{job['id']}: ready: PR #{job['pr']} approved, waiting for a human to merge"
-        if gh_json("pr", "view", str(job["pr"]), "--json", "isDraft")["isDraft"]:
-            gh("pr", "ready", str(job["pr"]))
-        gh("pr", "merge", str(job["pr"]), f"--{CONFIG.get('merge_method', 'squash')}")
+        merge_on_github(job)
     except Refused as e:
         return fail(f"The merge failed:\n\n```\n{e}\n```")
     run(["git", "push", "origin", "--delete", job["branch"]], check=False)
+    save(advance(sync(job), "merged"))
+    return f"{job['id']}: merged PR #{job['pr']}"
+
+
+def merge_on_github(job: dict) -> None:
+    """Un-draft the job's PR and merge it with merge_method. Raises Refused if GitHub refuses."""
+    if gh_json("pr", "view", str(job["pr"]), "--json", "isDraft")["isDraft"]:
+        gh("pr", "ready", str(job["pr"]))
+    gh("pr", "merge", str(job["pr"]), f"--{CONFIG.get('merge_method', 'squash')}")
+
+
+def merge_pr(job: dict) -> str:
+    """A human's merge of a ready job's PR. A refused merge leaves the job ready, untouched."""
+    require(job["stage"] == "ready", f"{job['id']} is in {job['stage']}, not ready")
+    require(job["pr"], f"{job['id']} has no PR")
+    if pr_state(job) != "MERGED":
+        merge_on_github(job)
+        run(["git", "push", "origin", "--delete", job["branch"]], check=False)
     save(advance(sync(job), "merged"))
     return f"{job['id']}: merged PR #{job['pr']}"
 
