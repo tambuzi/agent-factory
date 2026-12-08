@@ -73,6 +73,25 @@
   .timeline li { display: grid; grid-template-columns: 9em 1fr; gap: 8px; padding: 2px 0; }
   .timeline time { color: var(--muted); font-variant-numeric: tabular-nums; }
   .timeline .reply { display: block; color: var(--muted); white-space: pre-wrap; word-break: break-word; }
+  .now, .flow { padding: 10px 16px; border-bottom: 1px solid var(--line); }
+  .now h3, .flow h3 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 6px; }
+  .now .reply { display: block; color: var(--muted); white-space: pre-wrap; word-break: break-word; }
+  .now .timer { font-variant-numeric: tabular-nums; }
+  .flow ol { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .flow li { border: 1px solid var(--line); border-radius: 8px; padding: 3px 9px; font-size: 12px; background: var(--chip); }
+  .flow li small { color: var(--muted); margin-left: 4px; }
+  .flow .st-done { border-color: var(--pass); color: var(--pass); }
+  .flow .st-failed { border-color: var(--fail); color: var(--fail); }
+  .flow .st-waiting { border-color: var(--warn); color: var(--warn); }
+  .flow .st-skipped { opacity: .55; text-decoration: line-through; }
+  .flow .st-todo { color: var(--muted); border-style: dashed; }
+  .flow .st-running { border-color: var(--info); color: var(--info); animation: pulse 1.2s ease-in-out infinite; }
+  .flow .exits { margin-top: 6px; }
+  .flow .loops { margin: 6px 0 0; padding: 0; list-style: none; font-size: 12px; color: var(--muted); }
+  .flow .loops li { border: 0; background: none; padding: 0; }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--info); margin-right: 6px;
+         animation: pulse 1.2s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: .35; } }
 </style>
 </head>
 <body>
@@ -104,6 +123,8 @@
 <main id="board"></main>
 <dialog id="dlg">
   <div class="dlg-head"><strong id="dlg-title"></strong><button class="close" aria-label="Close" onclick="dlg.close()">×</button></div>
+  <section class="now"><h3>Running now</h3><div id="dlg-now"></div></section>
+  <section class="flow"><h3>Flow</h3><div id="dlg-flow"></div></section>
   <div class="actions" id="dlg-actions" hidden>
     <textarea id="dlg-text" placeholder="Feedback for the factory, or the reason for rejecting"></textarea>
     <span class="btns" id="dlg-btns"></span>
@@ -170,14 +191,14 @@ async function load() {
     const total = Object.values(JOBS).reduce((s, j) => s + Number(j.cost_usd || 0), 0);
     document.getElementById("status").textContent =
       `${Object.keys(JOBS).length} jobs · $${total.toFixed(2)} API-equivalent · updated ${new Date().toLocaleTimeString()}`;
-    if (dlg.open && SHOWN) renderTimeline(SHOWN);
+    if (dlg.open && SHOWN && LIVE.id === SHOWN) scheduleLive();
   } catch (e) {
     document.getElementById("status").textContent = "No jobs yet. Serve the board with factory/bin/dashboard to see tasks and add new ones.";
   }
 }
 
 // ---- tasks across sources + new task (only when served by factory/bin/dashboard) ----
-let API = false;
+let API = false, SPEC_APPROVAL = false;
 async function loadTasks() {
   try {
     const r = await fetch("api/queue?t=" + Date.now());
@@ -199,6 +220,7 @@ async function initApi() {
     if (!r.ok) return;
     const info = await r.json();
     API = true;
+    SPEC_APPROVAL = info.spec_approval === true;
     document.getElementById("taskpanel").hidden = false;
     document.getElementById("newbtn").hidden = !info.local;
     loadTasks(); setInterval(loadTasks, 30000);
@@ -312,20 +334,155 @@ function eventLabel(e) {
     .map(([k, v]) => `${k}: ${typeof v === "object" ? JSON.stringify(v) : v}`);
   return esc([e.type, ...rest].join(" · "));
 }
-let TIMELINE_TEXT = null;
-async function renderTimeline(id) {
-  let text = "";
-  try {
-    const r = await fetch(`jobs/${encodeURIComponent(id)}/events.jsonl?t=${Date.now()}`);
-    if (r.ok) text = await r.text();
-  } catch (e) { /* no log: shown as empty */ }
-  if (SHOWN !== id || text === TIMELINE_TEXT) return;
-  TIMELINE_TEXT = text;
-  const events = [];
-  for (const line of text.split("\n")) {
-    if (!line.trim()) continue;
-    try { const e = JSON.parse(line); if (e && typeof e === "object") events.push(e); } catch (err) { /* skip a bad line */ }
+// ---- the job's flow, worked out from job.json and the event list only (no DOM, fetch or globals) ----
+// ---- flow:begin
+function deriveFlow(job, events, opts) {
+  opts = opts || {};
+  const round = Number(job.round) || 0;
+  const list = (events || []).filter(e => e && typeof e === "object");
+  const stages = list.filter(e => e.type === "stage");
+  const inRound = e => Number(e.round) === round;
+  const EXITS = {"needs-info": "Needs info", "needs-human": "Needs human", "rejected": "Rejected"};
+  const POS = {intake: 0, spec: 1, "spec-review": 2, build: 3, gate: 4, review: 5, approve: 6, merging: 7, ready: 7, merged: 7};
+  const isExit = st => Object.prototype.hasOwnProperty.call(EXITS, st);
+  const exit = isExit(job.stage);
+  // where the job is: its stage, or for an exit the step it left to take it
+  let at = job.stage;
+  if (exit) {
+    at = "intake";
+    let target = job.stage;
+    for (let i = stages.length - 1; i >= 0; i--) {
+      if (stages[i].to !== target) continue;
+      if (isExit(stages[i].from)) { target = stages[i].from; continue; }
+      at = stages[i].from;
+      break;
+    }
   }
+  const curPos = POS[at] ?? 0;
+  const jobEntered = new Set(["intake", ...stages.map(e => e.to)]);
+  const roundEntered = new Set(stages.filter(inRound).map(e => e.to));
+  function base(stage, scoped, also) {
+    const entered = [stage, ...(also || [])].some(st => (scoped ? roundEntered : jobEntered).has(st));
+    const pos = POS[stage];
+    if (pos > curPos) return "todo";
+    if (pos < curPos || exit) return entered ? "done" : "skipped";
+    if (job.stage === "spec-review" || job.stage === "ready") return "waiting";
+    if (job.stage === "merged") return "done";
+    return "running";
+  }
+  // agents and gates started but not finished, by event index
+  const openAgents = {}, openGates = {}, finished = new Set();
+  let last = null;
+  list.forEach((e, i) => {
+    const key = `${e.role}\n${Number(e.round)}`, gate = `${Number(e.round)}\n${!!e.merge}`;
+    if (e.type === "agent-start") openAgents[key] = i;
+    else if (e.type === "agent-finish") {
+      delete openAgents[key];
+      finished.add(key);
+      last = {role: e.role, reply: e.reply, exit: e.exit, seconds: e.seconds};
+    } else if (e.type === "gate-start") openGates[gate] = i;
+    else if (e.type === "gate-result") delete openGates[gate];
+  });
+  const steps = [];
+  const step = (id, label, state, scoped, detail) => {
+    const s = {id, label, state};
+    if (scoped) s.round = round;
+    if (detail) s.detail = detail;
+    steps.push(s);
+  };
+  step("intake", "Intake", base("intake", false));
+  step("spec", "Spec", base("spec", false));
+  if (opts.specApproval || stages.some(e => e.from === "spec-review" || e.to === "spec-review"))
+    step("spec-review", "Spec review", base("spec-review", false));
+  step("build", "Build", base("build", true), true);
+  const gateFailed = list.some(e => e.type === "gate-result" && !e.merge && inRound(e) && e.verdict === "FAIL");
+  step("gate", "Gate", gateFailed ? "failed" : base("gate", true), true, job.gate);
+  const reviews = job.reviews || {};
+  for (const name of Object.keys((job.agents || {}).reviewers || {})) {
+    const key = `reviewer-${name}\n${round}`;
+    let state = base("review", true);
+    if (finished.has(key)) state = "done";
+    if (reviews[name] === "CHANGES" || reviews[name] === "ESCALATE") state = "failed";
+    if (Object.prototype.hasOwnProperty.call(openAgents, key)) state = "running";
+    step(`review:${name}`, `review: ${name}`, state, true, reviews[name]);
+  }
+  step("approve", "Approve", base("approve", true), true);
+  step("merge", "Merge", base("merging", true, ["ready", "merged"]), true);
+
+  const exits = Object.keys(EXITS).filter(x => stages.some(e => e.to === x)).map(x => ({
+    id: x, label: EXITS[x], state: x === "rejected" ? "failed" : job.stage === x ? "waiting" : "done"}));
+
+  const OUTCOME = {gate: "gate failed", review: "changes requested", ready: "feedback", "needs-human": "feedback",
+                   "spec-review": "spec approved"};
+  const rounds = [];
+  for (let n = 1; n <= round; n++) {
+    const next = stages.find(e => e.to === "build" && Number(e.round) === n + 1);
+    rounds.push({n, outcome: n === round ? "current" : (next && OUTCOME[next.from]) || "other"});
+  }
+
+  let running = null, newest = -1;
+  for (const i of Object.values(openAgents)) {
+    if (i <= newest) continue;
+    const e = list[i];
+    newest = i;
+    running = {kind: "agent", role: e.role, runtime: e.runtime, model: e.model, round: e.round, since: e.at};
+  }
+  for (const i of Object.values(openGates)) {
+    if (i <= newest) continue;
+    const e = list[i];
+    newest = i;
+    running = {kind: "gate", round: e.round, since: e.at, merge: !!e.merge};
+  }
+  // the step of what is running now shows as running, whatever the stage says
+  const ROLE_STEP = {intake: "intake", "spec-writer": "spec", builder: "build", approver: "approve"};
+  const live = !running ? null : running.kind === "gate" ? (running.merge ? "merge" : "gate")
+    : ROLE_STEP[running.role] || (String(running.role).startsWith("reviewer-") ? `review:${running.role.slice(9)}` : null);
+  for (const s of steps) if (s.id === live) s.state = "running";
+  return {round, roundLimit: Number(job.round_limit) || 0, steps, exits, rounds, running, last};
+}
+// ---- flow:end
+
+const STATE_TEXT = {done: "done", running: "running", failed: "failed", waiting: "waiting", skipped: "skipped",
+                    todo: "not reached"};
+function renderFlow(f) {
+  const item = s => `<li class="st-${esc(s.state)}">${esc(s.label)}`
+    + (s.detail ? ` <small>${esc(s.detail)}</small>` : "") + ` <small>· ${esc(STATE_TEXT[s.state] || s.state)}</small></li>`;
+  const loops = f.rounds.filter(r => r.outcome !== "current").map(r =>
+    `<li>↺ ${esc(`round ${r.n}: ${r.outcome} → round ${r.n + 1}`)}</li>`).join("");
+  document.getElementById("dlg-flow").innerHTML =
+    `<p class="muted" style="margin:0 0 6px">${f.round ? esc(`round ${f.round} of ${f.roundLimit}`) : "no build round yet"}</p>`
+    + `<ol>${f.steps.map(item).join("")}</ol>`
+    + (f.exits.length ? `<ol class="exits">${f.exits.map(item).join("")}</ol>` : "")
+    + (loops ? `<ul class="loops">${loops}</ul>` : "");
+}
+function renderNow(f) {
+  const r = f.running, box = document.getElementById("dlg-now");
+  const timer = since => `<span class="timer" data-since="${esc(since)}">${esc(elapsed(since))}</span>`;
+  if (r && r.kind === "agent") {
+    box.innerHTML = `<span class="dot"></span><strong>${esc(r.role)}</strong> · `
+      + esc([r.runtime, r.model, `round ${r.round}`].filter(Boolean).join(" · ")) + ` · ${timer(r.since)}`;
+  } else if (r && r.kind === "gate") {
+    box.innerHTML = `<span class="dot"></span><strong>${r.merge ? "merge gate" : "gate"}</strong> · running checks.sh and qa-review · `
+      + esc(`round ${r.round}`) + ` · ${timer(r.since)}`;
+  } else if (f.last) {
+    box.innerHTML = `<span class="muted">Last:</span> <strong>${esc(f.last.role)}</strong> · `
+      + esc(`exit ${f.last.exit} · ${duration(f.last.seconds)}`)
+      + (f.last.reply ? `<span class="reply">${esc(f.last.reply)}</span>` : "");
+  } else {
+    box.innerHTML = '<span class="muted">Nothing running</span>';
+  }
+}
+function elapsed(since) {
+  const t = Date.parse(since);
+  return isNaN(t) ? "" : duration((Date.now() - t) / 1000);
+}
+function tickTimers() {
+  document.querySelectorAll("#dlg-now .timer").forEach(el => { el.textContent = elapsed(el.dataset.since); });
+}
+let TIMELINE_COUNT = -1;
+function renderTimeline(events) {
+  if (events.length === TIMELINE_COUNT) return;
+  TIMELINE_COUNT = events.length;
   const list = document.getElementById("dlg-timeline");
   const atEnd = list.scrollHeight - list.scrollTop - list.clientHeight < 4;
   list.innerHTML = events.map(e => {
@@ -336,14 +493,91 @@ async function renderTimeline(id) {
   if (atEnd) list.scrollTop = list.scrollHeight;
 }
 
+// ---- live updates of the open dialog: the SSE stream when served, else polling every 2 s ----
+const LIVE = {id: null, events: [], source: null, poll: null, tick: null, render: null, flow: null};
+function renderLive() {
+  LIVE.render = null;
+  const job = JOBS[LIVE.id];
+  if (!job || SHOWN !== LIVE.id) return;
+  document.getElementById("dlg-title").textContent = `${job.id} · ${job.stage}`;
+  renderActions(job);
+  renderTimeline(LIVE.events);
+  const f = deriveFlow(job, LIVE.events, {specApproval: SPEC_APPROVAL, now: Date.now()});
+  const key = JSON.stringify(f);
+  if (key === LIVE.flow) return;  // unchanged: keep the running animations going
+  LIVE.flow = key;
+  renderFlow(f);
+  renderNow(f);
+}
+function scheduleLive() {
+  if (!LIVE.render) LIVE.render = setTimeout(renderLive, 50);
+}
+function parseLog(text) {
+  const events = [];
+  for (const line of text.split("\n")) {
+    if (!line.trim()) continue;
+    try { const e = JSON.parse(line); if (e && typeof e === "object" && !Array.isArray(e)) events.push(e); } catch (err) { /* skip a bad line */ }
+  }
+  return events;
+}
+async function pollLive(id) {
+  let text = "", job = null;
+  try {
+    const r = await fetch(`jobs/${encodeURIComponent(id)}/events.jsonl?t=${Date.now()}`);
+    if (r.ok) text = await r.text();
+  } catch (e) { /* no log: shown as empty */ }
+  try { job = await getJSON(`jobs/${encodeURIComponent(id)}/job.json`); } catch (e) { /* keep the last one */ }
+  if (LIVE.id !== id) return;
+  LIVE.events = parseLog(text);
+  if (job && job.id === id) JOBS[id] = job;
+  scheduleLive();
+}
+function startPolling(id) {
+  if (LIVE.poll || LIVE.id !== id) return;
+  pollLive(id);
+  LIVE.poll = setInterval(() => pollLive(id), 2000);
+}
+function stopLive() {
+  if (LIVE.source) LIVE.source.close();
+  clearInterval(LIVE.poll); clearInterval(LIVE.tick); clearTimeout(LIVE.render);
+  Object.assign(LIVE, {id: null, events: [], source: null, poll: null, tick: null, render: null, flow: null});
+  TIMELINE_COUNT = -1;
+}
+function startLive(id) {
+  stopLive();
+  LIVE.id = id;
+  LIVE.tick = setInterval(tickTimers, 1000);
+  if (!API || typeof EventSource === "undefined") return startPolling(id);
+  const source = new EventSource(`api/jobs/${encodeURIComponent(id)}/events`);
+  LIVE.source = source;
+  source.addEventListener("event", m => {
+    try { const e = JSON.parse(m.data); if (e && typeof e === "object") LIVE.events.push(e); } catch (err) { return; }
+    scheduleLive();
+  });
+  source.addEventListener("job", m => {
+    try { const job = JSON.parse(m.data); if (job && job.id === id) JOBS[id] = job; } catch (err) { return; }
+    scheduleLive();
+  });
+  source.onerror = () => {
+    if (LIVE.source !== source) return;
+    source.close();
+    LIVE.source = null;
+    startPolling(id);
+  };
+}
+
 const dlg = document.getElementById("dlg");
-dlg.addEventListener("close", () => { SHOWN = null; TIMELINE_TEXT = null; });
+dlg.addEventListener("close", () => { SHOWN = null; stopLive(); });
 let CURRENT_FILE = "issue.md";
 async function show(id, file) {
   const job = JOBS[id];
   document.getElementById("dlg-title").textContent = `${job.id} · ${job.stage}`;
-  if (SHOWN !== id) { TIMELINE_TEXT = null; document.getElementById("dlg-timeline").innerHTML = ""; }
+  const switched = SHOWN !== id;
+  if (switched) {
+    for (const el of ["dlg-timeline", "dlg-flow", "dlg-now"]) document.getElementById(el).innerHTML = "";
+  }
   renderActions(job);
+  if (switched) startLive(id);
   const files = filesFor(job);
   file = file || "issue.md";
   CURRENT_FILE = file;
@@ -354,7 +588,7 @@ async function show(id, file) {
   const r = await fetch(`jobs/${id}/${file}?t=${Date.now()}`);
   body.textContent = r.ok ? await r.text() : `${file} doesn't exist yet.`;
   if (!dlg.open) dlg.showModal();
-  renderTimeline(id);
+  scheduleLive();
 }
 document.getElementById("board").addEventListener("click", e => {
   const c = e.target.closest(".card"); if (c && !e.target.closest("a")) show(c.dataset.id, "issue.md");
