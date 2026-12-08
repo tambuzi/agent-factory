@@ -213,7 +213,39 @@ is the human's merge: only from `ready`, it un-drafts and merges the PR with
 refuses, it exits non-zero with GitHub's reason and leaves the job `ready`, untouched.
 `sync` lists the human's note files (`spec-approval.md`, `spec-feedback-*.md`,
 `feedback-*.md`) in `job.json` `notes`, so the board can show them without a directory
-listing.
+listing. Reads need the loopback Host too: every GET and HEAD (the page, static files
+under `factory/`, `/api/queue`, `/api/info`) answers 403 to a `Host` that isn't
+`127.0.0.1` or `localhost`, so a DNS-rebinding page can't read `jobs/*/` files either.
+
+**Every job keeps an event log.** `factory/jobs/<id>/events.jsonl` holds one JSON
+object per line, oldest first. Every line has `at` (`common.now()`, UTC to the second;
+line order breaks ties), `type` (`[a-z][a-z0-9-]*`) and `job`, plus fields per type:
+
+| type | fields | written by |
+|---|---|---|
+| `stage` | `from`, `to`, `round` (after the change) | `jobs.advance`, once per successful transition |
+| `agent-start` | `role`, `runtime`, `model`, `round` | `factory/bin/agent` before its first invoke; the skill with `job event` for subagents |
+| `agent-finish` | `role`, `runtime`, `model`, `round`, `reply`, `seconds`, `cost_usd` (sum of the call's invokes, or null), `exit` | `factory/bin/agent`, once per call (also on a refused runtime, `exit` 2); the skill with `job event` |
+| `gate-start` | `round`, `merge` | `factory/bin/gate` (not `--hook`) |
+| `gate-result` | `round`, `merge`, `verdict`, `commit`, `checks_exit`, `checks_seconds`, `qa`, `protected` | `factory/bin/gate`, before it exits |
+| `comment` | `task`, `title` (first non-empty line) | `jobs.tell` |
+| `command` | `who`, `where`, `kind`, `outcome` (`acted`, `ignored-untrusted`, `not-used`) | `jobs.steer`, per `/factory` comment handled |
+| `feedback` | `kind` (`spec`/`build`), `file`, `sender` | `jobs.feedback` |
+| `spec-approved`, `rejected-by` | `sender` | `jobs.approve_spec`, `jobs.reject` |
+| `notify` | `stage`, `result` | `notify._run` |
+
+`events.append` writes the whole line in one `os.write` on a file opened with
+`O_APPEND|O_CREAT`, so it needs no lock and a reader never sees half a line; it never
+takes the job lock, so `job event` can't wait behind a long `job merge`. It is best
+effort: on any error it prints one `events:` line to stderr and returns, so the stage,
+exit code and stdout of every script stay what they were. String values are capped at
+500 characters and newlines stay JSON escapes. Comment-derived fields (`who`, `where`,
+`sender`, an agent's `reply`) are stored as data, never executed; the `/factory`
+comment text itself is not logged. The dashboard dialog shows the log as a timeline,
+re-read on its 5 s poll, with every value escaped. `factory/bin/job event <job> <type>
+[key=value ...]` is a local CLI only (no HTTP route): it validates the type and each
+key (`[a-z_][a-z0-9_]*`, not `at`, `type` or `job`), turns all-digit values into ints,
+and refuses bad input with exit 1 before writing anything.
 
 **Protected paths cover the factory.** The gate fails any branch that modifies the
 checks, the config, the scripts, the roles or the rendered agents. Tests are not

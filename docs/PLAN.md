@@ -62,7 +62,8 @@ task (gh / jira / local / cmd, labeled or queued)
 - **Kiro chat:** `#factory` steering. It submits tasks and runs the driver.
 - **Web view:** `factory/bin/dashboard` shows the board, the queue across sources and a New task form,
   and acts on waiting jobs from the job dialog: approve spec, feedback, reject, merge PR (`job merge-pr`).
-  It listens on 127.0.0.1 only and refuses cross-site posts and non-loopback Host headers.
+  It listens on 127.0.0.1 only and refuses cross-site posts and non-loopback Host headers, on reads too.
+  The job dialog shows the job's timeline from `events.jsonl`.
 
 ## Status
 
@@ -72,7 +73,7 @@ task (gh / jira / local / cmd, labeled or queued)
 | Task sources: github, jira (mcp + rest), local, command | Done |
 | Dashboard server with task form | Done |
 | Installer: off-PATH tool detection, `--jira` MCP wiring | Done |
-| Tests: 80 passing (fake gh, fake runtime, fake Jira MCP and REST, local serve, spec checks); CI on Python 3.9 (Ubuntu, macOS) and 3.13 | Done |
+| Tests: 96 passing (fake gh, fake runtime, fake Jira MCP and REST, local serve, spec checks); CI on Python 3.9 (Ubuntu, macOS) and 3.13 | Done |
 | Push to github.com/tambuzi/agent-factory | Done |
 | Live run on a pilot repo (Claude runtime) | Done: one PR approved in one round, merged by a human; $1.60, 11 min |
 | Fixes from the live run: salvage/nudge agents that skip their file; installer keeps existing labels; code reviewer clears qa-review flags | Done |
@@ -81,6 +82,7 @@ task (gh / jira / local / cmd, labeled or queued)
 | Notify hook: `notify` command on waiting and end stages, `notify.log`, `factory/bin/notify-slack` example | Done |
 | Dashboard job actions and `job merge-pr` | Done |
 | Steering by comment: `/factory approve`, `/factory reject <reason>` or feedback on the task or PR of a waiting job, acted on by `job queue`; trusted senders only (GitHub: write access; Jira: account ids), no replay | Done |
+| Per-job event log, `job event`, dialog timeline, loopback Host on GET | Done |
 
 ## Next, for the team
 

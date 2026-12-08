@@ -64,7 +64,7 @@ agent-factory install ~/code/my-project --jira https://yourco.atlassian.net   # 
 | Headless, Claude | `factory/bin/run --runtime claude` | `claude -p --agent <role>` |
 | Headless, Kiro | `factory/bin/run --runtime kiro` | `kiro-cli chat --no-interactive --agent factory-<role>` |
 | Kiro IDE chat | `#factory run the factory` | the steering file runs the headless driver |
-| Web view | `factory/bin/dashboard` | board + queue of every source + **New task** form + job actions (approve spec, feedback, reject, merge PR via `job merge-pr`) at http://127.0.0.1:8765/ |
+| Web view | `factory/bin/dashboard` | board + queue of every source + **New task** form + job actions (approve spec, feedback, reject, merge PR via `job merge-pr`) + a per-job timeline from `events.jsonl` at http://127.0.0.1:8765/ |
 
 All of them use the same scripts and the same files in `factory/jobs/`, so any one can
 resume a job another started. Mix runtimes per role in `config.json`:
@@ -177,8 +177,8 @@ DESIGN.md                         how it works and why
   written after the job started waiting, and haven't acted before. Others get one
   notice per job. Comment text only ever becomes a feedback, approval or rejection file.
   Jira trust compares account ids, never display names.
-- The dashboard listens on 127.0.0.1 only and refuses cross-site writes and writes whose
-  Host header isn't loopback (DNS rebinding). Job actions take JSON only and run
+- The dashboard listens on 127.0.0.1 only and refuses cross-site writes and any request,
+  reads included, whose Host header isn't loopback (DNS rebinding). Job actions take JSON only and run
   `factory/bin/job`, so the scripts stay the only writers.
 - The notify hook runs only the command in `config.json`, without a shell; task text
   reaches it only in environment variables and stdin, never as arguments. It is
