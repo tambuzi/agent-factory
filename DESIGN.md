@@ -192,6 +192,29 @@ reply on the task. Untrusted commands are recorded and never acted on, with one 
 per job (`steer.untrusted_noted`) that doesn't name the sender. Every acted-on command
 is confirmed on the task, naming who sent it.
 
+**Dashboard actions are the operator's, and the scripts still write.** The job dialog
+can approve a spec, send feedback, reject a waiting job and merge a `ready` job's PR.
+Each button posts to `POST /api/jobs/<job>/<action>`, and the server runs
+`factory/bin/job <action> <job-id>` as an argument list, without a shell; the script's
+stage checks decide, and a refusal comes back as a 409 with its message. Who can act:
+anyone who can reach 127.0.0.1 on that machine, which is the operator; there are no
+accounts. Other pages open in the same browser can't: a write needs the `X-Factory: 1`
+header (a cross-site form can't set it, and a cross-site `fetch` with it needs a
+preflight the server never grants), an `Origin`, when sent, equal to `Host`, a `Host`
+whose name is `127.0.0.1` or `localhost` (so a DNS-rebinding page, whose requests carry
+its own host name, is refused), and `Content-Type: application/json`. The same Host
+check guards `POST /api/tasks`. The job in the path must match a job id
+(`^[0-9]{3,}-[a-z0-9-]+$`) or a task key (`^[a-z]+:[A-Za-z0-9._-]+$`) before it is used
+at all, and is looked up by reading `job.json` files, never by writing. Request text is
+data: only `feedback` and `reject` read `text`, which goes to the script's stdin and
+ends up in a `feedback-<k>.md`, `spec-feedback-<k>.md` or `rejection.md`. `job merge-pr`
+is the human's merge: only from `ready`, it un-drafts and merges the PR with
+`merge_method`, deletes the remote branch and moves the job to `merged`; when GitHub
+refuses, it exits non-zero with GitHub's reason and leaves the job `ready`, untouched.
+`sync` lists the human's note files (`spec-approval.md`, `spec-feedback-*.md`,
+`feedback-*.md`) in `job.json` `notes`, so the board can show them without a directory
+listing.
+
 **Protected paths cover the factory.** The gate fails any branch that modifies the
 checks, the config, the scripts, the roles or the rendered agents. Tests are not
 protected; the code reviewer fails weakened tests instead.

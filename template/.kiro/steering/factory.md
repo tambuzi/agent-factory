@@ -23,7 +23,7 @@ factory/bin/run                                    # each role on the runtime co
 factory/bin/job queue                              # what would run, across sources, and what waits on a human
 factory/bin/job summary                            # every job: stage, PR, cost, time
 factory/bin/sources status                         # each source and how many tasks are ready
-factory/bin/dashboard                              # web view + "New task" form: http://127.0.0.1:8765/
+factory/bin/dashboard                              # web view + "New task" form + job actions: http://127.0.0.1:8765/
 factory/bin/doctor                                 # tools, runtimes, sources, integrations, rendered agents
 ```
 
@@ -69,6 +69,11 @@ Everything goes through the scripts:
 - **Answer a needs-info question**: `factory/bin/job answer <task>` with the answer on
   stdin, then run the driver for that task.
 - **Reject a waiting job**: `factory/bin/job reject <task>` with the reason on stdin.
+- **Merge a ready job's PR when the user asks**: `factory/bin/job merge-pr <task>`. It
+  merges with `merge_method` and moves the job to merged; if GitHub refuses, it prints
+  why and the job stays `ready`.
+- **The dashboard** (`factory/bin/dashboard`) has the same actions in its job dialog:
+  approve spec, send feedback, reject, merge PR. Each runs the `factory/bin/job` command.
 - **Steering by comment**: people can also comment `/factory approve`,
   `/factory reject <reason>` or `/factory <feedback>` on a waiting job's task or, on
   GitHub, its PR. `factory/bin/job queue` (and so `factory/bin/run`) acts on it and may
@@ -82,4 +87,5 @@ Everything goes through the scripts:
 - `notify` in `factory/config.json` (the command run when a job waits or ends, logged to
   the job's `notify.log`) is the user's. Never set or edit it.
 - The factory pushes only `factory/*` branches and merges only through
-  `factory/bin/job merge` when `auto_merge` is on. It never deploys.
+  `factory/bin/job merge` when `auto_merge` is on, or `factory/bin/job merge-pr` when the
+  user asks to merge a ready job. It never deploys.

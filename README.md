@@ -64,7 +64,7 @@ agent-factory install ~/code/my-project --jira https://yourco.atlassian.net   # 
 | Headless, Claude | `factory/bin/run --runtime claude` | `claude -p --agent <role>` |
 | Headless, Kiro | `factory/bin/run --runtime kiro` | `kiro-cli chat --no-interactive --agent factory-<role>` |
 | Kiro IDE chat | `#factory run the factory` | the steering file runs the headless driver |
-| Web view | `factory/bin/dashboard` | board + queue of every source + **New task** form at http://127.0.0.1:8765/ |
+| Web view | `factory/bin/dashboard` | board + queue of every source + **New task** form + job actions (approve spec, feedback, reject, merge PR via `job merge-pr`) at http://127.0.0.1:8765/ |
 
 All of them use the same scripts and the same files in `factory/jobs/`, so any one can
 resume a job another started. Mix runtimes per role in `config.json`:
@@ -110,14 +110,18 @@ and Claude Code and/or `kiro-cli`.
 /factory run | /factory run <task> | /factory <anything>   Claude Code
 factory/bin/run [--runtime claude|kiro] [--task KEY] [--poll S]
 factory/bin/job queue | summary | show <job> | submit | answer <task> | feedback <task> | reject <task>
+factory/bin/job merge-pr <task>        merge a ready job's PR now (merge_method) and mark it merged
 factory/bin/sources status | sync       task sources; sync runs the Jira courier when needed
-factory/bin/dashboard                  web view with the queue and a New task form
+factory/bin/dashboard                  web view: queue, New task form, job actions (approve, feedback, reject, merge-pr)
 factory/bin/doctor                     tools, runtimes, integrations, rendered agents
 factory/bin/render [--check]           roles → .claude/agents + .kiro/agents
 ```
 
 You approve by merging the PR. With `auto_merge: false` (the default) an approved job
-waits in `ready` with the PR labeled `factory:approved`.
+waits in `ready` with the PR labeled `factory:approved`; merge it on GitHub, with
+`factory/bin/job merge-pr <task>`, or with **Merge PR** in the dashboard's job dialog.
+The dialog also approves a spec, sends feedback and rejects a waiting job; each button
+runs the matching `factory/bin/job` command.
 
 **Steering by comment.** A waiting job (`spec-review`, `needs-human`, `ready`) also
 takes orders from a comment on its task or, on GitHub, its PR: `/factory approve`
@@ -173,12 +177,15 @@ DESIGN.md                         how it works and why
   written after the job started waiting, and haven't acted before. Others get one
   notice per job. Comment text only ever becomes a feedback, approval or rejection file.
   Jira trust compares account ids, never display names.
-- The dashboard listens on 127.0.0.1 only and refuses cross-site task submissions.
+- The dashboard listens on 127.0.0.1 only and refuses cross-site writes and writes whose
+  Host header isn't loopback (DNS rebinding). Job actions take JSON only and run
+  `factory/bin/job`, so the scripts stay the only writers.
 - The notify hook runs only the command in `config.json`, without a shell; task text
   reaches it only in environment variables and stdin, never as arguments. It is
   best-effort: a failing or slow notifier is logged to `notify.log` and never blocks a job.
 - Agents push only `factory/*` branches. Merges happen only through `factory/bin/job
-  merge`, only when `auto_merge` is on. The factory never deploys.
+  merge` when `auto_merge` is on, or `factory/bin/job merge-pr` when a human asks for it
+  (CLI or dashboard). The factory never deploys.
 - A branch can't change what judges it: the gate runs the main checkout's checks and
   fails any change to the factory's own files.
 
