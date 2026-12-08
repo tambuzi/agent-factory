@@ -139,9 +139,40 @@ its sections, numbered criteria or Gherkin, and the driver gives the spec writer
 chance to fix it. Then the spec's summary, criteria and assumptions are posted on the
 task, so its author sees what will be built before the PR exists. With
 `spec_approval` on, the job also parks in `spec-review` until someone approves it
-(`job approve-spec`) or sends changes (`job feedback` → `spec-feedback-<k>.md` → the
+(`job approve-spec`, or a `/factory approve` comment) or sends changes (`job feedback` → `spec-feedback-<k>.md` → the
 spec writer revises). Product decisions then surface before any code, not at the
 approver.
+
+**Waiting jobs can be steered by comment.** `job queue` reads the comments on the
+task of every job in `spec-review`, `needs-human` or `ready` (and, on GitHub, on its
+PR) and acts on those starting `/factory`: `/factory approve` approves a spec,
+`/factory reject <reason>` rejects, anything else is feedback. They go through the
+same `approve_spec`, `reject` and `feedback` functions as the CLI, so `TRANSITIONS`
+and the concurrency limit still decide; a command that would start a running stage
+with no free slot stays pending as a `hold` row. Comment text is data: it only ever
+becomes the body of `spec-approval.md`, `rejection.md` or a feedback file, quoted
+below the sender's name, and never reaches a shell argument or a stage name.
+A command counts only if all of these hold:
+- the job is waiting and its task is still queued;
+- it isn't the factory's own comment (task comments flagged `factory`, PR comments
+  starting with `<!-- factory -->`; the factory's `needs-human` and `ready` PR
+  comments carry that marker too);
+- it was written at or after the moment the job started waiting (`ended`), compared as
+  timezone-aware datetimes, so a command from an earlier wait never acts;
+- its sender is trusted: the source's `trusted` flag (the task's author or the
+  operator), or on GitHub an `authorAssociation` of `OWNER`, `MEMBER` or
+  `COLLABORATOR`; on a PR, the operator, the issue's author for `gh:` tasks, or that
+  association. The association is a separate `association` field, so intake replies
+  and `issue.md` still trust only the author and the operator.
+
+No replay: each comment considered gets a sha256 fingerprint (where, author, time,
+body) recorded in `job.json` `steer.handled`, so it acts at most once even if the job
+waits again in the same second. At most one command acts per pass, in time order;
+later ones are recorded without action. Commands that don't fit (`approve` outside
+`spec-review`, `reject` without a reason, a bare `/factory`, a refused move) get one
+reply on the task. Untrusted commands are recorded and never acted on, with one notice
+per job (`steer.untrusted_noted`) that doesn't name the sender. Every acted-on command
+is confirmed on the task, naming who sent it.
 
 **Protected paths cover the factory.** The gate fails any branch that modifies the
 checks, the config, the scripts, the roles or the rendered agents. Tests are not

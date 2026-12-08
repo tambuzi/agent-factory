@@ -69,6 +69,10 @@ Everything goes through the scripts:
 - **Answer a needs-info question**: `factory/bin/job answer <task>` with the answer on
   stdin, then run the driver for that task.
 - **Reject a waiting job**: `factory/bin/job reject <task>` with the reason on stdin.
+- **Steering by comment**: people can also comment `/factory approve`,
+  `/factory reject <reason>` or `/factory <feedback>` on a waiting job's task or, on
+  GitHub, its PR. `factory/bin/job queue` (and so `factory/bin/run`) acts on it and may
+  turn a `wait` row into `resume` or `skip`; the factory confirms it on the task.
 
 ## Guardrails
 

@@ -119,6 +119,13 @@ factory/bin/render [--check]           roles → .claude/agents + .kiro/agents
 You approve by merging the PR. With `auto_merge: false` (the default) an approved job
 waits in `ready` with the PR labeled `factory:approved`.
 
+**Steering by comment.** A waiting job (`spec-review`, `needs-human`, `ready`) also
+takes orders from a comment on its task or, on GitHub, its PR: `/factory approve`
+approves a spec, `/factory reject <reason>` rejects the job, and `/factory <anything
+else>` is feedback (back to the spec writer, or a new build round). `job queue` reads
+them, so `/factory run`, `run --poll` and the dashboard all act on them. The factory
+confirms each one with a comment on the task.
+
 To hear when a job waits on you or ends, set `notify.command` in `config.json`. The
 factory runs it on each listed stage change, with the event in `FACTORY_*` variables
 and a two-line message on stdin; `factory/bin/notify-slack` posts it to a Slack webhook.
@@ -161,6 +168,10 @@ DESIGN.md                         how it works and why
 - Only tasks labeled `factory` (or written to the operator's own inbox) run. Task text
   reaches agents only as quoted data. The Jira courier copies ticket text and the
   scripts validate what it hands back; a ticket without the label never becomes a task.
+- `/factory` comments act only when they come from someone trusted (the task's author,
+  the operator, and on GitHub the repo's owners, members and collaborators), were
+  written after the job started waiting, and haven't acted before. Others get one
+  notice per job. Comment text only ever becomes a feedback, approval or rejection file.
 - The dashboard listens on 127.0.0.1 only and refuses cross-site task submissions.
 - The notify hook runs only the command in `config.json`, without a shell; task text
   reaches it only in environment variables and stdin, never as arguments. It is

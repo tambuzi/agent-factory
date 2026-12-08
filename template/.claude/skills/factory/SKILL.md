@@ -179,6 +179,10 @@ the job to `merged`: stop any agents still running for it.
 1. `factory/bin/job queue`. Each line is `action  task  job  stage  note`: `resume`,
    `new`, `hold` (no free slot), `wait` (needs the author or you), `skip`, or `error`
    (a source couldn't be read: tell the user). The script enforces `concurrency`.
+   `job queue` also acts on `/factory` comments left on a waiting job's task or PR
+   (`/factory approve`, `/factory reject <reason>`, `/factory <feedback>`), so a line
+   that was `wait` can come back as `resume` (note `steered by a /factory comment`) or
+   `skip` (rejected). It confirms each one on the task; don't repeat it.
 2. Start every `resume` and `new` line, nothing else. Don't judge tasks yourself. For
    a new task, `factory/bin/job create <task>` prints the job id (and writes its
    context.md); start it at **intake**.
@@ -193,6 +197,10 @@ restart their agent; `build` starts a new builder told it is resuming (it reads
 `build.md` and `git log`); `gate` runs the gate; `review` starts only reviewers whose
 `review-<r>.md` is missing; `approve` restarts the approver; `merging` runs
 `factory/bin/job merge <id>`. A replied `needs-info` job: `factory/bin/job advance <id> intake`.
+A job steered by a `/factory` comment resumes like one sent back with `job feedback`
+or `job approve-spec`: at **spec** the spec writer reads the newest `spec-feedback-<k>.md`;
+at **build** the builder gets `The user gave feedback: read feedback-<k>.md ...` when a
+feedback file is newer than the last round, otherwise `Build the spec.`
 
 ## /factory run <task>
 
@@ -225,6 +233,9 @@ feature, ask.
   ```
 - **Rejecting a waiting job**: `factory/bin/job reject <n>` with their reason on stdin.
   It posts the reason, removes the labels, closes the PR, and moves the job to Done.
+- **Steering from the task or PR**: users (and their trusted teammates) can also
+  comment `/factory approve`, `/factory reject <reason>` or `/factory <feedback>` on a
+  waiting job's task or, on GitHub, its PR. The next `factory/bin/job queue` acts on it.
 - **An answer to a `needs-info` question**: relay it to the task's source, verbatim,
   then `factory/bin/job advance <id> intake` and go to **intake**:
 
