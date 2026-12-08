@@ -43,6 +43,16 @@ it, reads the JQL results and watched tickets, and hands them back to
 caching. The courier decides nothing, and an injected ticket can't make itself a task.
 The `rest` transport does the same through the REST API for headless runs.
 
+**Jira trust compares account ids, never display names.** Anyone can change their
+Jira display name, so a comment counts as the reporter's or an operator's only when
+its author's account id matches: Cloud `accountId`, or on Server/Data Center the
+username (`name`, else `key`). `sources.jira.operators` lists those ids. The REST
+transport reads them from the API. Over MCP the courier copies `author_id` for the
+reporter and for every comment into the cache, and `sources import` refuses a ticket
+or comment without one. Display names are kept only to show who wrote what. Tickets
+cached before this rule have no ids, so none of their comments are trusted until the
+next sync.
+
 **The local inbox is the chat-and-web source.** `job submit`, the dashboard form and
 Kiro specs (`--kiro-spec`) write `factory/inbox/<slug>.md`. It is gitignored and
 written only by the operator, so it is trusted like a labeled issue.
@@ -139,9 +149,48 @@ its sections, numbered criteria or Gherkin, and the driver gives the spec writer
 chance to fix it. Then the spec's summary, criteria and assumptions are posted on the
 task, so its author sees what will be built before the PR exists. With
 `spec_approval` on, the job also parks in `spec-review` until someone approves it
-(`job approve-spec`) or sends changes (`job feedback` → `spec-feedback-<k>.md` → the
+(`job approve-spec`, or a `/factory approve` comment) or sends changes (`job feedback` → `spec-feedback-<k>.md` → the
 spec writer revises). Product decisions then surface before any code, not at the
 approver.
+
+**Waiting jobs can be steered by comment.** `job queue` reads the comments on the
+task of every job in `spec-review`, `needs-human` or `ready` (and, on GitHub, on its
+PR) and acts on those starting `/factory`: `/factory approve` approves a spec,
+`/factory reject <reason>` rejects, anything else is feedback. They go through the
+same `approve_spec`, `reject` and `feedback` functions as the CLI, so `TRANSITIONS`
+and the concurrency limit still decide; a command that would start a running stage
+with no free slot stays pending as a `hold` row. Comment text is data: it only ever
+becomes the body of `spec-approval.md`, `rejection.md` or a feedback file, quoted
+below the sender's name, and never reaches a shell argument or a stage name.
+A command counts only if all of these hold:
+- the job is waiting and its task is still queued;
+- it isn't the factory's own comment (task comments flagged `factory`, PR comments
+  starting with `<!-- factory -->`; the factory's `needs-human` and `ready` PR
+  comments carry that marker too);
+- it was written at or after the moment the job started waiting (`ended`), compared as
+  timezone-aware datetimes, so a command from an earlier wait never acts;
+- its sender is trusted: the source's `trusted` flag (the task's author or the
+  operator; on a PR, the operator or, for `gh:` tasks, the issue's author), or on
+  GitHub (issue or PR) someone with write access to the repo. `authorAssociation` is
+  not used: `MEMBER` covers org members without access to the repo, and
+  `COLLABORATOR` covers read-only collaborators. Instead the factory asks
+  `gh api repos/{owner}/{repo}/collaborators/<login>/permission` and accepts
+  `admin`, `maintain` or `write`. It asks only about commands that survive the other
+  checks, once per login per `job queue` pass (cached in the process), and only for
+  logins that look like GitHub logins. A failed lookup (404, network error, an odd
+  login) fails closed: that commenter counts as untrusted for the pass, gets the usual
+  notice, and the job's other comments are still handled, so one bad comment can't jam
+  steering. This widening applies only to commands: intake replies and
+  `issue.md` still trust only the author and the operator.
+
+No replay: each comment considered gets a sha256 fingerprint (where, author, time,
+body) recorded in `job.json` `steer.handled`, so it acts at most once even if the job
+waits again in the same second. At most one command acts per pass, in time order;
+later ones are recorded without action. Commands that don't fit (`approve` outside
+`spec-review`, `reject` without a reason, a bare `/factory`, a refused move) get one
+reply on the task. Untrusted commands are recorded and never acted on, with one notice
+per job (`steer.untrusted_noted`) that doesn't name the sender. Every acted-on command
+is confirmed on the task, naming who sent it.
 
 **Protected paths cover the factory.** The gate fails any branch that modifies the
 checks, the config, the scripts, the roles or the rendered agents. Tests are not

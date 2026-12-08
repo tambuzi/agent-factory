@@ -12,7 +12,9 @@ transport "rest": the scripts call the REST API directly with a token from the
   (personal access token), api 2.
 
 Either way, only tickets matching `jql` that carry the queue label are tasks, and the
-ticket text reaches agents only as quoted data.
+ticket text reaches agents only as quoted data. Trust compares stable account ids
+(`author_id`: Cloud `accountId`, Server/Data Center `name`), never display names, which
+anyone can change; display names are kept only to show who wrote what.
 """
 
 from __future__ import annotations
@@ -31,7 +33,7 @@ from ..common import JOBS, Refused, now, write_atomic
 from .base import Source, TaskData, label_change
 
 CACHE = JOBS / "_sources" / "jira"
-TICKET_FIELDS = ("key", "title", "body", "author", "url", "status_category", "labels", "comments")
+TICKET_FIELDS = ("key", "title", "body", "author", "author_id", "url", "status_category", "labels", "comments")
 
 
 # ---- Atlassian Document Format (Jira Cloud v3) ---------------------------------
@@ -89,13 +91,14 @@ class Jira(Source):
 
     def _task(self, t: dict) -> TaskData:
         reporter = t.get("author") or "?"
+        trusted_ids = ({t["author_id"]} if t.get("author_id") else set()) | self.operators
         comments = []
         for c in t.get("comments") or []:
             factory = self.is_factory(c.get("body", ""))
             who = c.get("author") or "?"
             comments.append({"who": "factory" if factory else who, "body": self.strip_marker(c.get("body", "")),
                              "at": c.get("created", ""), "factory": factory,
-                             "trusted": factory or who == reporter or who in self.operators})
+                             "trusted": factory or bool(c.get("author_id") and c["author_id"] in trusted_ids)})
         return TaskData(f"jira:{t['key']}", t["title"], t.get("body") or "", reporter, t.get("url") or "",
                         t.get("status_category") != "done", self.labels["queue"] in (t.get("labels") or []), comments)
 
@@ -216,9 +219,15 @@ class Jira(Source):
                 raise Refused(f"{t['key']}: labels and comments must be lists")
             if t.get("status_category") not in (None, "new", "indeterminate", "done"):
                 raise Refused(f"{t['key']}: status_category is new, indeterminate or done")
+            if not isinstance(t.get("author_id"), str) or not t["author_id"]:
+                raise Refused(f"{t['key']}: author_id (the reporter's account id) is missing")
+            if any(not isinstance(c, dict) or not isinstance(c.get("author_id"), str) or not c["author_id"]
+                   for c in t["comments"]):
+                raise Refused(f"{t['key']}: every comment needs author_id (its author's account id)")
             clean = {f: t.get(f) for f in TICKET_FIELDS}
-            clean["comments"] = [{"author": str(c.get("author", "?")), "body": str(c.get("body", "")),
-                                  "created": str(c.get("created", ""))} for c in t.get("comments") or []]
+            clean["comments"] = [{"author": str(c.get("author", "?")), "author_id": c["author_id"],
+                                  "body": str(c.get("body", "")), "created": str(c.get("created", ""))}
+                                 for c in t.get("comments") or []]
             write_atomic(CACHE / "tickets" / f"{t['key']}.json", json.dumps(clean, indent=2) + "\n")
         ready = payload.get("ready")
         if ready is not None:
@@ -290,11 +299,15 @@ class Jira(Source):
         v3 = int(self.cfg.get("api", 3)) >= 3
         text = (lambda x: adf_to_text(x).strip()) if v3 else (lambda x: (x or "").strip())
         who = lambda u: (u or {}).get("displayName") or (u or {}).get("name") or "?"
+        # the account id trust compares: accountId on Cloud, the username (name, else key) on Server/DC
+        uid = lambda u: (u or {}).get("accountId") or (u or {}).get("name") or (u or {}).get("key") or ""
         return {"key": i["key"], "title": f.get("summary") or i["key"], "body": text(f.get("description")),
-                "author": who(f.get("reporter")), "url": f"{self.site}/browse/{i['key']}",
+                "author": who(f.get("reporter")), "author_id": uid(f.get("reporter")),
+                "url": f"{self.site}/browse/{i['key']}",
                 "status_category": ((f.get("status") or {}).get("statusCategory") or {}).get("key", "new"),
                 "labels": f.get("labels") or [],
-                "comments": [{"author": who(c.get("author")), "body": text(c.get("body")), "created": c.get("created", "")}
+                "comments": [{"author": who(c.get("author")), "author_id": uid(c.get("author")),
+                              "body": text(c.get("body")), "created": c.get("created", "")}
                              for c in (f.get("comment") or {}).get("comments") or []]}
 
     def _rest_do(self, ref: str, op: str, **kw) -> None:

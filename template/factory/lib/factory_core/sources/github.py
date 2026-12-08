@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import json
-from typing import List, Optional, Tuple
+import re
+from typing import Dict, List, Optional, Tuple
 
-from ..common import run
+from ..common import Refused, run
 from .base import Source, TaskData, label_change
 
 MARKER = "<!-- factory -->"
+WRITE_PERMISSIONS = {"admin", "maintain", "write"}
 
 
 def gh(*args: str) -> str:
@@ -27,11 +29,29 @@ class GitHub(Source):
         super().__init__(cfg)
         self.labels = cfg.get("labels") or {}
         self._operator: Optional[str] = None
+        self._can_write: Dict[str, bool] = {}
 
     def operator(self) -> str:
         if self._operator is None:
             self._operator = gh("api", "user", "--jq", ".login").strip()
         return self._operator
+
+    def can_write(self, login: str) -> bool:
+        """True when `login` has write access to this repo (admin, maintain or write).
+
+        Asked once per login and cached for the rest of this process (one `job queue` pass).
+        Fails closed: an odd login or any failed lookup (404, network, bad JSON) is "no".
+        """
+        if login not in self._can_write:
+            allowed = False
+            if re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?", login or ""):
+                try:
+                    res = gh_json("api", f"repos/{{owner}}/{{repo}}/collaborators/{login}/permission")
+                    allowed = isinstance(res, dict) and res.get("permission") in WRITE_PERMISSIONS
+                except (Refused, ValueError):
+                    allowed = False
+            self._can_write[login] = allowed
+        return self._can_write[login]
 
     def list_ready(self) -> List[Tuple[str, str]]:
         issues = gh_json("issue", "list", "--label", self.labels["queue"], "--state", "open",

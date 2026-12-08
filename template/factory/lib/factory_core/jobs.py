@@ -9,6 +9,7 @@ or Kiro, ever improvises them.
 from __future__ import annotations
 
 import fcntl
+import hashlib
 import json
 import os
 import re
@@ -18,7 +19,7 @@ from pathlib import Path
 from typing import Dict, List, Optional
 
 from . import integrations, notify, sources
-from .common import (BIN, CONFIG, JOBS, REPO, TERMINAL, WAITING, Refused, body_after_header,
+from .common import (BIN, CONFIG, JOBS, MARKER, REPO, TERMINAL, WAITING, Refused, body_after_header,
                      first_line, header, job_dir, now, run, section, write_atomic)
 
 BASE = CONFIG.get("base_branch", "main")
@@ -336,9 +337,9 @@ def spec_digest(job: dict, waiting: bool) -> str:
     if assumptions and assumptions.strip(". ").lower() != "none":
         parts.append(f"**Assumptions**\n\n{assumptions}")
     if waiting:
-        parts.append(f"The factory waits for this spec to be approved before building: "
-                     f"`factory/bin/job approve-spec {job['id']}`, or send changes with "
-                     f"`factory/bin/job feedback {job['id']}`.")
+        parts.append(f"The factory waits for this spec to be approved before building: comment "
+                     f"`/factory approve`, or `/factory <changes>` to send changes "
+                     f"(or run `factory/bin/job approve-spec {job['id']}` / `factory/bin/job feedback {job['id']}`).")
     else:
         parts.append("Building it now.")
     return "\n\n".join(p for p in parts if p)
@@ -494,7 +495,7 @@ def advance(job: dict, stage: str) -> dict:
         if job["pr"]:
             if gh_json("pr", "view", str(job["pr"]), "--json", "isDraft")["isDraft"]:
                 gh("pr", "ready", str(job["pr"]))
-            gh("pr", "comment", str(job["pr"]), "--body", body)
+            gh("pr", "comment", str(job["pr"]), "--body", f"{MARKER}\n{body}")
         if not job["pr"] or not job["issue"].startswith("gh:"):
             tell(job, body + (f"\n\nPR: {job['pr_url']}" if job["pr"] else ""))
         mark(job, "needs-human")
@@ -502,7 +503,7 @@ def advance(job: dict, stage: str) -> dict:
     if stage == "ready":
         if gh_json("pr", "view", str(job["pr"]), "--json", "isDraft")["isDraft"]:
             gh("pr", "ready", str(job["pr"]))
-        gh("pr", "comment", str(job["pr"]), "--body", "### Factory: approved, ready to merge\n\n"
+        gh("pr", "comment", str(job["pr"]), "--body", f"{MARKER}\n### Factory: approved, ready to merge\n\n"
            f"{body_after_header(d / 'decision.md')}\n\nMerge this PR to ship it, "
            "or tell the factory what to change with `/factory`.")
         if not job["issue"].startswith("gh:"):
@@ -557,6 +558,156 @@ def create(key: str) -> str:
     return job_id
 
 
+# ---- Steering by comment -----------------------------------------------------
+
+STEERABLE = ("spec-review", "needs-human", "ready")
+_TIME = re.compile(r"(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}(?::\d{2})?)(?:\.(\d+))?\s*(Z|[+-]\d{2}:?\d{2})?", re.I)
+
+
+def parse_time(text: Optional[str]) -> Optional[datetime]:
+    """A timezone-aware datetime from an ISO-ish timestamp (Z, +00:00, +0000, fractions), or None.
+
+    A timestamp without a zone is UTC.
+    """
+    m = _TIME.fullmatch((text or "").strip())
+    if not m:
+        return None
+    date, clock, frac, zone = m.groups()
+    iso = f"{date}T{clock}" + (f".{(frac + '000000')[:6]}" if frac else "")
+    iso += "+00:00" if not zone or zone.upper() == "Z" else f"{zone[:3]}:{zone[-2:]}"
+    try:
+        return datetime.fromisoformat(iso)
+    except ValueError:
+        return None
+
+
+def command_arg(body: str) -> Optional[str]:
+    """The text after `/factory` when the comment is a command, else None."""
+    text = body.lstrip()
+    m = re.match(r"/factory(?=\s|$)", text)
+    return text[m.end():].strip() if m else None
+
+
+def command_kind(arg: str):
+    """(approve|reject|feedback|empty, text) for a command's argument."""
+    if not arg:
+        return "empty", ""
+    m = re.match(r"(approve|reject)\b(.*)", arg, re.I | re.S)
+    if m:
+        return m.group(1).lower(), m.group(2).lstrip(" \t,:;-").strip()
+    return "feedback", arg
+
+
+def steer_commands(job: dict) -> List[dict]:
+    """New `/factory` comments on the job's task and PR, oldest first.
+
+    Skips the factory's own comments, comments from before the job started waiting and
+    comments already handled. Each item says whether its author may steer the job: the
+    source's `trusted` flag, or on GitHub (the issue and the PR) the operator, the issue's
+    author, or anyone with write access to the repo, asked only for comments that remain.
+    """
+    since = parse_time(job.get("ended"))
+    if since is None:
+        return []
+    handled = set((job.get("steer") or {}).get("handled") or [])
+    s, ref = task(job)
+    data = s.fetch(ref)
+    on_gh = job["issue"].startswith("gh:")
+    found = [("task", c["who"], c["at"], c["body"], bool(c["trusted"]),
+              c["who"][1:] if on_gh and c["who"].startswith("@") else None)
+             for c in data.comments if not c["factory"]]
+    if job["pr"]:
+        allowed = {sources.get("gh").operator()}
+        if on_gh:
+            allowed.add(data.author.lstrip("@"))
+        for c in gh_json("pr", "view", str(job["pr"]), "--json", "comments").get("comments") or []:
+            body = c.get("body") or ""
+            if body.startswith(MARKER):
+                continue
+            login = (c.get("author") or {}).get("login") or "?"
+            found.append(("pr", f"@{login}", c.get("createdAt") or "", body, login in allowed, login))
+    out = []
+    for where, author, at, body, trusted, login in found:
+        arg = command_arg(body)
+        when = parse_time(at)
+        if arg is None or when is None or when < since:
+            continue
+        fp = hashlib.sha256(json.dumps([where, author, at, body]).encode()).hexdigest()
+        if fp in handled:
+            continue
+        if not trusted and login:
+            trusted = sources.get("gh").can_write(login)
+        place = f"PR #{job['pr']}" if where == "pr" else job["issue"]
+        out.append({"fingerprint": fp, "who": author, "where": place, "time": when, "arg": arg, "trusted": trusted})
+    return sorted(out, key=lambda c: c["time"])
+
+
+def steer(job: dict, can_start: bool) -> str:
+    """Act on new `/factory` comments for a waiting job. Returns "acted", "hold" or "".
+
+    The comment text only ever becomes a feedback, approval or rejection file; at most one
+    command acts per pass, and every comment considered is recorded so it never acts twice.
+    """
+    st = job.setdefault("steer", {})
+    st.setdefault("handled", [])
+    st.setdefault("untrusted_noted", False)
+    outcome, changed = "", False
+    for c in steer_commands(job):
+        if outcome == "acted":
+            st["handled"].append(c["fingerprint"])
+            changed = True
+            continue
+        if not c["trusted"]:
+            st["handled"].append(c["fingerprint"])
+            changed = True
+            if not st["untrusted_noted"]:
+                tell(job, "### Factory: `/factory` command ignored\n\n`/factory` commands from people who "
+                          "can't steer this job are ignored. The task's author, the person running the "
+                          "factory and, on GitHub, anyone with write access to the repository can.")
+                st["untrusted_noted"] = True
+            continue
+        kind, text = command_kind(c["arg"])
+        why = None
+        if kind == "empty":
+            why = "`/factory` needs a command: `/factory approve`, `/factory reject <reason>` or `/factory <feedback>`."
+        elif kind == "approve" and job["stage"] != "spec-review":
+            why = f"`/factory approve` approves a spec waiting for review; this job is in {job['stage']}."
+        elif kind == "reject" and not text:
+            why = "`/factory reject` needs a reason: `/factory reject <reason>`."
+        if why:
+            st["handled"].append(c["fingerprint"])
+            changed = True
+            tell(job, f"### Factory: `/factory` command not used\n\n{c['who']}: {why}")
+            continue
+        if kind != "reject" and not can_start:
+            outcome = "hold"
+            break
+        st["handled"].append(c["fingerprint"])
+        changed = True
+        sender = f"{c['who']} in a comment on {c['where']}"
+        try:
+            if kind == "approve":
+                approve_spec(job, text, sender=sender)
+                ack = f"spec approved by {c['who']}, building round {job['round']}"
+            elif kind == "reject":
+                reject(job, text, sender=sender)
+                ack = f"rejected by {c['who']}"
+            elif job["stage"] == "spec-review":
+                feedback(job, text, sender=sender)
+                ack = f"feedback from {c['who']} sent back to the spec writer"
+            else:
+                feedback(job, text, sender=sender)
+                ack = f"feedback from {c['who']}, starting round {job['round']}"
+        except Refused as e:
+            tell(job, f"### Factory: `/factory` command not used\n\n{c['who']}: {e}")
+            continue
+        tell(job, f"### Factory: {ack}")
+        outcome = "acted"
+    if changed:
+        save(job)
+    return outcome
+
+
 def queue() -> List[tuple]:
     """Rows in the order to start them: (action, task, job, stage, note), across every source."""
     jobs = {j["issue"]: j for j in all_jobs()}
@@ -574,8 +725,22 @@ def queue() -> List[tuple]:
             errors.append(("error", kind, "-", "-", str(e)))
     open_keys = {k for k, _ in ready}
     running_rows, replied_rows, new_rows, other_rows = [], [], [], list(errors)
+    slots = CONCURRENCY - len(running(jobs.values()))
     for key, title in ready:
         j = jobs.get(key)
+        if j and j["stage"] in STEERABLE:
+            try:
+                outcome = steer(j, slots > 0)
+            except Refused as e:
+                other_rows.append(("error", key, j["id"], j["stage"], f"/factory comments: {e}"))
+                outcome = ""
+            if outcome == "hold":
+                other_rows.append(("hold", key, j["id"], j["stage"], f"concurrency {CONCURRENCY} reached"))
+                continue
+            if j["stage"] not in TERMINAL | WAITING:
+                slots -= 1
+                running_rows.append(("resume", key, j["id"], j["stage"], "steered by a /factory comment"))
+                continue
         if not j:
             new_rows.append(("new", key, "-", "-", title))
         elif j["stage"] == "needs-info":
@@ -599,7 +764,6 @@ def queue() -> List[tuple]:
     for key, j in sorted(jobs.items()):
         if key not in open_keys and j["stage"] not in TERMINAL | WAITING:
             other_rows.append(("skip", key, j["id"], j["stage"], "task is closed or no longer queued for the factory"))
-    slots = CONCURRENCY - len(running(jobs.values()))
     rows = list(running_rows)
     for row in replied_rows + new_rows:
         if slots > 0:
@@ -649,7 +813,7 @@ def merge(job: dict) -> str:
     return f"{job['id']}: merged PR #{job['pr']}"
 
 
-def feedback(job: dict, text: str) -> str:
+def feedback(job: dict, text: str, sender: Optional[str] = None) -> str:
     require(job["stage"] in {"spec-review", "needs-human", "ready"},
             f"{job['id']} is in {job['stage']}, not spec-review, needs-human or ready")
     require(text.strip(), "no feedback on stdin")
@@ -657,30 +821,31 @@ def feedback(job: dict, text: str) -> str:
     if job["stage"] == "spec-review":
         k = len(list(d.glob("spec-feedback-*.md"))) + 1
         write_atomic(d / f"spec-feedback-{k}.md",
-                     f"# Spec feedback {k}\n\nFrom {who()} on spec version {job.get('spec_version', 1)}.\n\n{text.strip()}\n")
+                     f"# Spec feedback {k}\n\nFrom {sender or who()} on spec version {job.get('spec_version', 1)}."
+                     f"\n\n{text.strip()}\n")
         save(advance(sync(job), "spec"))
         return f"{job['id']}: spec-feedback-{k}.md, back to the spec writer"
     k = len(list(d.glob("feedback-*.md"))) + 1
     write_atomic(d / f"feedback-{k}.md",
-                 f"# Feedback {k}\n\nFrom {who()} while the job was {job['stage']}.\n\n{text.strip()}\n")
+                 f"# Feedback {k}\n\nFrom {sender or who()} while the job was {job['stage']}.\n\n{text.strip()}\n")
     save(advance(sync(job), "build"))
     return f"{job['id']}: feedback-{k}.md, round {job['round']}"
 
 
-def approve_spec(job: dict, note: str = "") -> str:
+def approve_spec(job: dict, note: str = "", sender: Optional[str] = None) -> str:
     require(job["stage"] == "spec-review", f"{job['id']} is in {job['stage']}, not spec-review")
     write_atomic(job_dir(job["id"]) / "spec-approval.md",
-                 f"APPROVED\n\nBy {who()} at {now()}, spec version {job.get('spec_version', 1)}.\n"
+                 f"APPROVED\n\nBy {sender or who()} at {now()}, spec version {job.get('spec_version', 1)}.\n"
                  + (f"\n{note.strip()}\n" if note.strip() else ""))
     save(advance(sync(job), "build"))
     return f"{job['id']}: spec approved, building round {job['round']}"
 
 
-def reject(job: dict, text: str) -> str:
+def reject(job: dict, text: str, sender: Optional[str] = None) -> str:
     require(job["stage"] in WAITING, f"{job['id']} is in {job['stage']}, not waiting")
     require(text.strip(), "no reason on stdin")
     write_atomic(job_dir(job["id"]) / "rejection.md",
-                 f"REJECTED\n\nBy {who()} while the job was {job['stage']}.\n\n{text.strip()}\n")
+                 f"REJECTED\n\nBy {sender or who()} while the job was {job['stage']}.\n\n{text.strip()}\n")
     save(advance(sync(job), "rejected"))
     return f"{job['id']}: rejected"
 
