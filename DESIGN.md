@@ -279,11 +279,17 @@ static file, the dialog polls `jobs/<id>/events.jsonl` and `jobs/<id>/job.json` 
 reads each unfinished job's `events.jsonl` (a finished job's log once), so the header can
 count running jobs, today's merges and today's cost, and each card can draw a step bar.
 `stepBar(flow)` sits next to `deriveFlow` in the same pure block and only draws what
-`deriveFlow` returns, so the card and the dialog can't disagree. The page is one file with
+`deriveFlow` returns, so the card and the dialog can't disagree. A job from before the event log
+existed has no `events.jsonl`; `deriveFlow` then works from `job.json` alone: the steps
+before the job's stage are done, the stage itself gets its state, a merged job is all done,
+and reviewers take their verdict from `reviews`. The page is one file with
 no external fonts, scripts or styles; colours, spacing, radii and type sizes are CSS
 variables with a light and a dark palette whose text colours reach WCAG AA (4.5:1) on
 both backgrounds, which `tests/test_dashboard_page.py` checks. Only running things
-animate, and `prefers-reduced-motion` turns that off.
+animate, and `prefers-reduced-motion` turns that off. At phone width (360 to 390 px) nothing may
+overflow the viewport: cards and chips wrap, the totals form a 2x2 grid and the task rows
+stack as small cards; `tests/test_dashboard_layout.py` checks it in headless Chrome when
+Chrome and node are installed.
 
 **Job files are data on the page too.** The detail view renders the job's markdown files
 (task text, agent output, reviews) with `renderMarkdown(text)`, a small pure function
