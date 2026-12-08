@@ -187,3 +187,82 @@ def test_dashboard_refuses_bad_job_actions(project):
         # the Host check also guards new tasks
         code, _ = post(f"{base}/api/tasks", {"title": "t", "body": "b"}, {"Host": "evil.test"})
         assert code == 403
+
+
+# ---- reads: the loopback Host check, events.jsonl, the page as a static file ---------------
+
+
+def get(url, host=None, method="GET"):
+    """(status, body bytes) of a GET or HEAD, optionally with another Host header."""
+    req = urllib.request.Request(url, method=method, headers={"Host": host} if host else {})
+    try:
+        with urllib.request.urlopen(req) as r:
+            return r.status, r.read()
+    except urllib.error.HTTPError as e:
+        return e.code, e.read()
+
+
+def logged_job(project):
+    project.add_issue(1)
+    job_id = project.bin("job", "create", "1").stdout.strip()
+    project.bin("job", "event", job_id, "note", "msg=<img src=x onerror=alert(1)>")
+    return job_id
+
+
+def read_paths(job_id):
+    return ["/", "/dashboard.html", "/jobs/index.json", f"/jobs/{job_id}/events.jsonl", "/api/queue", "/api/info"]
+
+
+def test_dashboard_reads_refuse_a_foreign_host(project):
+    job_id = logged_job(project)
+    with dashboard(project) as base:
+        for path in read_paths(job_id) + ["/api/nope", "/config.json"]:
+            code, body = get(base + path, host="evil.test")
+            assert code == 403, path
+            assert json.loads(body) == {"error": "the Host header isn't 127.0.0.1 or localhost"}, path
+        code, body = get(base + "/dashboard.html", host="evil.test", method="HEAD")
+        assert code == 403 and body == b""
+        code, _ = get(base + "/dashboard.html", host="127.0.0.1.evil.test:80")
+        assert code == 403
+
+
+def test_dashboard_reads_work_with_a_loopback_host(project):
+    job_id = logged_job(project)
+    with dashboard(project) as base:
+        port = base.rsplit(":", 1)[1]
+        for host in (None, f"localhost:{port}"):
+            for path in read_paths(job_id):
+                code, _ = get(base + path, host=host)
+                assert code == 200, (host, path)
+            code, _ = get(base + "/dashboard.html", host=host, method="HEAD")
+            assert code == 200
+        code, body = get(f"{base}/jobs/{job_id}/events.jsonl")
+        assert json.loads(body.decode().splitlines()[-1])["msg"] == "<img src=x onerror=alert(1)>"
+
+
+def test_the_page_still_works_as_a_static_file(project):
+    import re
+    import sys
+    job_id = logged_job(project)
+    port = free_port()
+    proc = subprocess.Popen([sys.executable, "-m", "http.server", str(port), "--bind", "127.0.0.1"],
+                            cwd=project.root / "factory", stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    base = f"http://127.0.0.1:{port}"
+    try:
+        for _ in range(50):
+            try:
+                urllib.request.urlopen(base + "/dashboard.html", timeout=1)
+                break
+            except OSError:
+                time.sleep(0.1)
+        code, page = get(base + "/dashboard.html")
+        assert code == 200
+        html = page.decode()
+        assert "events.jsonl" in html and "Timeline" in html
+        code, _ = get(f"{base}/jobs/{job_id}/events.jsonl")
+        assert code == 200
+        refs = re.findall(r"""(?:src|href)\s*=\s*["']([^"']*)""", html)
+        assert not [r for r in refs if re.match(r"\s*(https?:)?//", r)], refs
+    finally:
+        proc.terminate()
+        proc.wait()

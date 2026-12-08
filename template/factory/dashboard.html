@@ -67,6 +67,12 @@
   .btn:disabled { opacity: .5; cursor: default; }
   .row { display: flex; gap: 8px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
   details summary { cursor: pointer; font-weight: 600; }
+  .timeline { padding: 10px 16px; border-bottom: 1px solid var(--line); }
+  .timeline h3 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 6px; }
+  .timeline ol { list-style: none; margin: 0; padding: 0; max-height: 220px; overflow-y: auto; font-size: 13px; }
+  .timeline li { display: grid; grid-template-columns: 9em 1fr; gap: 8px; padding: 2px 0; }
+  .timeline time { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .timeline .reply { display: block; color: var(--muted); white-space: pre-wrap; word-break: break-word; }
 </style>
 </head>
 <body>
@@ -103,6 +109,7 @@
     <span class="btns" id="dlg-btns"></span>
   </div>
   <p class="actions-msg" id="dlg-msg" hidden></p>
+  <section class="timeline"><h3>Timeline</h3><ol id="dlg-timeline"></ol></section>
   <div class="files" id="dlg-files"></div>
   <pre id="dlg-body"></pre>
 </dialog>
@@ -163,6 +170,7 @@ async function load() {
     const total = Object.values(JOBS).reduce((s, j) => s + Number(j.cost_usd || 0), 0);
     document.getElementById("status").textContent =
       `${Object.keys(JOBS).length} jobs · $${total.toFixed(2)} API-equivalent · updated ${new Date().toLocaleTimeString()}`;
+    if (dlg.open && SHOWN) renderTimeline(SHOWN);
   } catch (e) {
     document.getElementById("status").textContent = "No jobs yet. Serve the board with factory/bin/dashboard to see tasks and add new ones.";
   }
@@ -273,12 +281,68 @@ async function act(job, [label, action, needsText, ask]) {
   if (dlg.open && SHOWN === job.id && JOBS[job.id]) show(job.id, CURRENT_FILE);
 }
 
+// ---- the job's timeline, from jobs/<id>/events.jsonl (written by the factory's scripts) ----
+function duration(s) {
+  s = Math.max(0, Math.round(Number(s) || 0));
+  const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), sec = s % 60;
+  return h ? `${h}h ${m}m` : m ? `${m}m ${sec}s` : `${sec}s`;
+}
+function eventLabel(e) {
+  const gate = e.merge ? "merge gate" : "gate";
+  switch (e.type) {
+    case "stage": return esc(`${e.from} → ${e.to}`) + (e.round ? ` <span class="muted">· round ${esc(e.round)}</span>` : "");
+    case "agent-start": return esc([`${e.role} started`, e.runtime, e.model].filter(Boolean).join(" · "));
+    case "agent-finish":
+      return esc([`${e.role} finished in ${duration(e.seconds)}`,
+                  e.cost_usd == null ? null : `$${Number(e.cost_usd).toFixed(2)}`, `exit ${e.exit}`].filter(Boolean).join(" · "))
+        + (e.reply ? `<span class="reply">${esc(e.reply)}</span>` : "");
+    case "gate-start": return esc(`${gate} started · round ${e.round}`);
+    case "gate-result":
+      return `<span class="${esc(e.verdict)}">${esc(`${gate} ${e.verdict}`)}</span>`
+        + esc(` · checks.sh exit ${e.checks_exit} in ${duration(e.checks_seconds)} · qa-review ${e.qa}`)
+        + ((e.protected || []).length ? esc(` · protected paths changed: ${e.protected.join(", ")}`) : "");
+    case "comment": return esc(`comment on ${e.task}: ${e.title}`);
+    case "command": return esc(`/factory ${e.kind} from ${e.who} on ${e.where} · ${e.outcome}`);
+    case "feedback": return esc(`${e.kind} feedback from ${e.sender} · ${e.file}`);
+    case "spec-approved": return esc(`spec approved by ${e.sender}`);
+    case "rejected-by": return esc(`rejected by ${e.sender}`);
+    case "notify": return esc(`notify ${e.stage}: ${e.result}`);
+  }
+  const rest = Object.entries(e).filter(([k]) => !["at", "type", "job"].includes(k))
+    .map(([k, v]) => `${k}: ${typeof v === "object" ? JSON.stringify(v) : v}`);
+  return esc([e.type, ...rest].join(" · "));
+}
+let TIMELINE_TEXT = null;
+async function renderTimeline(id) {
+  let text = "";
+  try {
+    const r = await fetch(`jobs/${encodeURIComponent(id)}/events.jsonl?t=${Date.now()}`);
+    if (r.ok) text = await r.text();
+  } catch (e) { /* no log: shown as empty */ }
+  if (SHOWN !== id || text === TIMELINE_TEXT) return;
+  TIMELINE_TEXT = text;
+  const events = [];
+  for (const line of text.split("\n")) {
+    if (!line.trim()) continue;
+    try { const e = JSON.parse(line); if (e && typeof e === "object") events.push(e); } catch (err) { /* skip a bad line */ }
+  }
+  const list = document.getElementById("dlg-timeline");
+  const atEnd = list.scrollHeight - list.scrollTop - list.clientHeight < 4;
+  list.innerHTML = events.map(e => {
+    const t = new Date(e.at);
+    const when = isNaN(t) ? String(e.at ?? "") : t.toLocaleString([], {month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit"});
+    return `<li><time datetime="${esc(e.at)}">${esc(when)}</time><span>${eventLabel(e)}</span></li>`;
+  }).join("") || '<li class="muted">No events yet.</li>';
+  if (atEnd) list.scrollTop = list.scrollHeight;
+}
+
 const dlg = document.getElementById("dlg");
-dlg.addEventListener("close", () => { SHOWN = null; });
+dlg.addEventListener("close", () => { SHOWN = null; TIMELINE_TEXT = null; });
 let CURRENT_FILE = "issue.md";
 async function show(id, file) {
   const job = JOBS[id];
   document.getElementById("dlg-title").textContent = `${job.id} · ${job.stage}`;
+  if (SHOWN !== id) { TIMELINE_TEXT = null; document.getElementById("dlg-timeline").innerHTML = ""; }
   renderActions(job);
   const files = filesFor(job);
   file = file || "issue.md";
@@ -290,6 +354,7 @@ async function show(id, file) {
   const r = await fetch(`jobs/${id}/${file}?t=${Date.now()}`);
   body.textContent = r.ok ? await r.text() : `${file} doesn't exist yet.`;
   if (!dlg.open) dlg.showModal();
+  renderTimeline(id);
 }
 document.getElementById("board").addEventListener("click", e => {
   const c = e.target.closest(".card"); if (c && !e.target.closest("a")) show(c.dataset.id, "issue.md");
