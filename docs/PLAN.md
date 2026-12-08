@@ -71,14 +71,14 @@ task (gh / jira / local / cmd, labeled or queued)
 | Task sources: github, jira (mcp + rest), local, command | Done |
 | Dashboard server with task form | Done |
 | Installer: off-PATH tool detection, `--jira` MCP wiring | Done |
-| Tests: 71 passing (fake gh, fake runtime, fake Jira MCP and REST, local serve, spec checks); CI on Python 3.9 (Ubuntu, macOS) and 3.13 | Done |
+| Tests: 72 passing (fake gh, fake runtime, fake Jira MCP and REST, local serve, spec checks); CI on Python 3.9 (Ubuntu, macOS) and 3.13 | Done |
 | Push to github.com/tambuzi/agent-factory | Done |
 | Live run on a pilot repo (Claude runtime) | Done: one PR approved in one round, merged by a human; $1.60, 11 min |
 | Fixes from the live run: salvage/nudge agents that skip their file; installer keeps existing labels; code reviewer clears qa-review flags | Done |
 | Spec step: format check with one fix attempt, spec posted on the task, optional `spec_approval` pause | Done |
 | Gate serves the job's branch locally (`factory/serve.sh`) for qa-review full; verified with an API smoke test on the pilot | Done |
 | Notify hook: `notify` command on waiting and end stages, `notify.log`, `factory/bin/notify-slack` example | Done |
-| Steering by comment: `/factory approve`, `/factory reject <reason>` or feedback on the task or PR of a waiting job, acted on by `job queue`; trusted senders only, no replay | Done |
+| Steering by comment: `/factory approve`, `/factory reject <reason>` or feedback on the task or PR of a waiting job, acted on by `job queue`; trusted senders only (GitHub: write access; Jira: account ids), no replay | Done |
 
 ## Next, for the team
 

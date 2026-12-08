@@ -169,9 +169,10 @@ DESIGN.md                         how it works and why
   reaches agents only as quoted data. The Jira courier copies ticket text and the
   scripts validate what it hands back; a ticket without the label never becomes a task.
 - `/factory` comments act only when they come from someone trusted (the task's author,
-  the operator, and on GitHub the repo's owners, members and collaborators), were
+  the operator, and on GitHub anyone with write access to the repo), were
   written after the job started waiting, and haven't acted before. Others get one
   notice per job. Comment text only ever becomes a feedback, approval or rejection file.
+  Jira trust compares account ids, never display names.
 - The dashboard listens on 127.0.0.1 only and refuses cross-site task submissions.
 - The notify hook runs only the command in `config.json`, without a shell; task text
   reaches it only in environment variables and stdin, never as arguments. It is

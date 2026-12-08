@@ -43,6 +43,16 @@ it, reads the JQL results and watched tickets, and hands them back to
 caching. The courier decides nothing, and an injected ticket can't make itself a task.
 The `rest` transport does the same through the REST API for headless runs.
 
+**Jira trust compares account ids, never display names.** Anyone can change their
+Jira display name, so a comment counts as the reporter's or an operator's only when
+its author's account id matches: Cloud `accountId`, or on Server/Data Center the
+username (`name`, else `key`). `sources.jira.operators` lists those ids. The REST
+transport reads them from the API. Over MCP the courier copies `author_id` for the
+reporter and for every comment into the cache, and `sources import` refuses a ticket
+or comment without one. Display names are kept only to show who wrote what. Tickets
+cached before this rule have no ids, so none of their comments are trusted until the
+next sync.
+
 **The local inbox is the chat-and-web source.** `job submit`, the dashboard form and
 Kiro specs (`--kiro-spec`) write `factory/inbox/<slug>.md`. It is gitignored and
 written only by the operator, so it is trusted like a labeled issue.
@@ -160,10 +170,16 @@ A command counts only if all of these hold:
 - it was written at or after the moment the job started waiting (`ended`), compared as
   timezone-aware datetimes, so a command from an earlier wait never acts;
 - its sender is trusted: the source's `trusted` flag (the task's author or the
-  operator), or on GitHub an `authorAssociation` of `OWNER`, `MEMBER` or
-  `COLLABORATOR`; on a PR, the operator, the issue's author for `gh:` tasks, or that
-  association. The association is a separate `association` field, so intake replies
-  and `issue.md` still trust only the author and the operator.
+  operator; on a PR, the operator or, for `gh:` tasks, the issue's author), or on
+  GitHub (issue or PR) someone with write access to the repo. `authorAssociation` is
+  not used: `MEMBER` covers org members without access to the repo, and
+  `COLLABORATOR` covers read-only collaborators. Instead the factory asks
+  `gh api repos/{owner}/{repo}/collaborators/<login>/permission` and accepts
+  `admin`, `maintain` or `write`. It asks only about commands that survive the other
+  checks, once per login per `job queue` pass (cached in the process), and only for
+  logins that look like GitHub logins. A failed lookup is an `error` row, and the
+  comment stays pending. This widening applies only to commands: intake replies and
+  `issue.md` still trust only the author and the operator.
 
 No replay: each comment considered gets a sha256 fingerprint (where, author, time,
 body) recorded in `job.json` `steer.handled`, so it acts at most once even if the job

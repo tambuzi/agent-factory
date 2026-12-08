@@ -74,7 +74,10 @@ by all jobs, keep `concurrency: 1` or make sure jobs don't trip over each other'
   then set its `jql` to the project and label the team will use, and `transitions` to
   the statuses their workflow has. `transport: "mcp"` needs someone signed in to the
   Atlassian MCP (`/mcp` in Claude Code); `"rest"` needs `JIRA_EMAIL` and
-  `JIRA_API_TOKEN` (Cloud) or a bearer token (`auth: "bearer"`, `api: 2`, Server). For
+  `JIRA_API_TOKEN` (Cloud) or a bearer token (`auth: "bearer"`, `api: 2`, Server).
+  `operators` lists the account ids of the people who run the factory (Cloud
+  `accountId`, Server/Data Center username), never display names; their comments are
+  trusted like the reporter's. For
   any other tracker, point `sources.command` at a script (see `factory/lib/factory_core/sources/command.py`).
 - `spec_approval`: `true` parks every job after the spec (`spec-review`) until someone
   runs `factory/bin/job approve-spec <task>` or sends changes with `job feedback`. Off
