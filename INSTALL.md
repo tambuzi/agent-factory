@@ -90,6 +90,13 @@ by all jobs, keep `concurrency: 1` or make sure jobs don't trip over each other'
 - `protected_paths`: keep the factory entries. Add a path only when no job should ever
   change it. Don't add tests.
 - `ports.base`: move it if the project already uses ports 5100–5199.
+- `notify`: off by default (`command: null`). Set `command` to a script the factory
+  runs when a job enters one of `stages` (default: `spec-review`, `needs-info`,
+  `needs-human`, `ready`, `merged`, `rejected`), killed after `timeout_sec` (10). It
+  gets the event in `FACTORY_*` variables and a two-line message on stdin, and its
+  output goes to `notify.log` in the job folder. For Slack, use the bundled example,
+  `"command": "factory/bin/notify-slack"`, and export `SLACK_WEBHOOK_URL` in the
+  environment the factory runs in (never put the URL in config.json).
 
 **Roles.** Each `factory/roles/*.md` has `<!-- INSTALL: ... -->` lines. Replace each
 with what it asks, for this project, without changing the role's structure, file

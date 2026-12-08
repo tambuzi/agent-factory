@@ -147,6 +147,23 @@ approver.
 checks, the config, the scripts, the roles or the rendered agents. Tests are not
 protected; the code reviewer fails weakened tests instead.
 
+**Notifications are a hook, best-effort.** When `notify.command` is set, `jobs.advance`
+records the new stage at the end of a successful transition and `jobs.save` runs the
+command once `job.json` is written, if the stage is in `notify.stages` (by default the
+four waiting stages and the two end stages). So each stage change notifies at most once,
+from the skill, the driver or a `job` command alike; a refused transition never does,
+and saves that don't follow an `advance` never do. The command gets `FACTORY_JOB_ID`,
+`FACTORY_TASK_KEY`, `FACTORY_TASK_TITLE`, `FACTORY_STAGE`, `FACTORY_TASK_URL` and
+`FACTORY_PR_URL`, and a two-line message on stdin: what happened, and what to do next.
+It runs synchronously with `timeout_sec` as its bound; its output goes straight to
+`notify.log` in the job folder (no pipes, so a hung grandchild can't hold the factory),
+and a non-zero exit, a missing command or a timeout (the process group is killed) is
+logged with at most one warning line on stderr. The job and the exit code never change.
+Task text stays data: the command comes only from `config.json`, is split with `shlex`
+and run without a shell, and the title and URLs go only into the environment and stdin.
+The `notify-slack` example escapes `&`, `<` and `>`, so a title can't ping `<!channel>`
+or fake a link, and never prints the webhook URL.
+
 ## Cost
 
 Headless runs record each agent's cost in `costs.jsonl` (Claude's JSON result carries
