@@ -267,6 +267,8 @@ def test_the_page_still_works_as_a_static_file(project):
         assert "function deriveFlow(job, events, opts)" in html and "EventSource" in html
         assert html.count("// ---- flow:begin") == 1 and html.count("// ---- flow:end") == 1
         assert "Running now" in html
+        assert "// ---- markdown:begin" in html and "function stepBar(" in html and "prefers-reduced-motion" in html
+        assert "@import" not in html and "url(http" not in html
         code, _ = get(f"{base}/jobs/{job_id}/events.jsonl")
         assert code == 200
         refs = re.findall(r"""(?:src|href)\s*=\s*["']([^"']*)""", html)
@@ -420,3 +422,16 @@ def test_info_reports_spec_approval(project):
     with dashboard(project) as base:
         code, body = get(base + "/api/info")
         assert code == 200 and json.loads(body)["spec_approval"] is True
+
+
+def test_info_reports_the_repo_and_the_page_is_served(project):
+    logged_job(project)
+    with dashboard(project) as base:
+        code, body = get(base + "/api/info")
+        info = json.loads(body)
+        assert code == 200 and info["repo"] == project.root.name and isinstance(info["repo"], str)
+        assert set(info) == {"sources", "local", "runtime", "spec_approval", "repo"}
+        code, page = get(base + "/")
+        assert code == 200
+        assert page == (project.root / "factory" / "dashboard.html").read_bytes()
+        assert b"function stepBar(" in page and b"function renderMarkdown(" in page

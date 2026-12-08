@@ -6,106 +6,254 @@
 <title>Agent Factory</title>
 <style>
   :root {
-    --bg: #f7f7f5; --card: #ffffff; --ink: #1d1d1b; --muted: #6b6b66; --line: #e3e3de;
-    --pass: #1f7a4d; --fail: #b3261e; --warn: #a15c00; --info: #2f5bb7; --chip: #f0f0eb;
+    color-scheme: light;
+    /* colour */
+    --bg: #f5f6f8; --surface: #ffffff; --surface-2: #eef0f4; --line: #dde1e8;
+    --ink: #171a21; --muted: #5a6072; --accent: #3346c4; --on-accent: #ffffff;
+    --pass: #17794a; --fail: #b4261c; --running: #1b62c4; --waiting: #955200; --done: #0e7067;
+    --waiting-tint: #fdf4e6; --running-tint: #eaf1fc; --fail-tint: #fdeceb; --overlay: #0b0d12;
+    /* spacing */
+    --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-5: 24px; --space-6: 32px;
+    --space-7: 48px;
+    /* radius */
+    --radius-sm: 6px; --radius-md: 10px; --radius-lg: 14px; --radius-pill: 999px;
+    /* type */
+    --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --text-xs: 11.5px; --text-sm: 12.5px; --text-md: 14px; --text-lg: 16px; --text-xl: 20px; --text-2xl: 24px;
+    --leading: 1.5;
+    /* sizes */
+    --bar: 6px; --bar-current: 10px; --dot: 8px; --content-max: 1600px; --dialog-max: 1120px;
+    --files-col: 220px; --timeline-max: 240px; --time-col: 9.5em;
   }
   @media (prefers-color-scheme: dark) {
-    :root { --bg: #141413; --card: #1f1f1d; --ink: #ecece8; --muted: #9a9a93; --line: #33332f;
-            --pass: #5fc28e; --fail: #f08a80; --warn: #e3a64b; --info: #8fb0f5; --chip: #2a2a27; }
+    :root {
+      color-scheme: dark;
+      --bg: #0e1014; --surface: #171a20; --surface-2: #20242c; --line: #2b303a;
+      --ink: #e7e9ee; --muted: #9ba2b1; --accent: #a3b1ff; --on-accent: #0e1014;
+      --pass: #63d394; --fail: #ff8f85; --running: #7db5ff; --waiting: #f2b75e; --done: #52cfc2;
+      --waiting-tint: #2a2113; --running-tint: #142033; --fail-tint: #2e1716; --overlay: #000000;
+    }
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--ink);
-         font: 14px/1.45 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
-  header { padding: 20px 16px 8px; max-width: 1200px; margin: 0 auto; display: flex;
-           justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
-  h1 { font-size: 20px; margin: 0; }
+         font: var(--text-md)/var(--leading) var(--font-sans); overflow-wrap: anywhere; }
+  a { color: var(--accent); }
+  code, .src { font-family: var(--font-mono); font-size: var(--text-sm); }
   .muted { color: var(--muted); }
-  main { max-width: 1200px; margin: 0 auto; padding: 8px 16px 40px; display: grid; gap: 16px;
-         grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); }
-  .col h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 8px 0; }
-  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px;
-          margin-bottom: 10px; cursor: pointer; }
-  .card:hover { border-color: var(--muted); }
-  .title { font-weight: 600; margin: 2px 0 6px; }
-  .meta { display: flex; gap: 8px; flex-wrap: wrap; font-size: 12px; color: var(--muted); }
-  .chips { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 8px; }
-  .chip { background: var(--chip); border-radius: 999px; padding: 1px 8px; font-size: 12px; }
-  .PASS, .pass, .APPROVE { color: var(--pass); } .FAIL, .CHANGES, .block, .ESCALATE { color: var(--fail); }
-  .warn, .pending { color: var(--warn); } .off { color: var(--muted); }
-  dialog { width: min(960px, 100% - 32px); max-height: 90vh; border: 1px solid var(--line); border-radius: 12px;
-           background: var(--card); color: var(--ink); padding: 0; }
-  dialog::backdrop { background: rgb(0 0 0 / .45); }
-  .dlg-head { position: sticky; top: 0; background: var(--card); padding: 12px 16px; border-bottom: 1px solid var(--line);
-              display: flex; justify-content: space-between; gap: 8px; }
-  .files { display: flex; gap: 6px; flex-wrap: wrap; padding: 10px 16px; border-bottom: 1px solid var(--line); }
-  .files button { border: 1px solid var(--line); background: var(--chip); color: var(--ink); border-radius: 6px;
-                  padding: 3px 8px; font-size: 12px; cursor: pointer; }
-  .files button[aria-pressed="true"] { border-color: var(--info); color: var(--info); }
-  pre { margin: 0; padding: 16px; white-space: pre-wrap; word-break: break-word;
-        font: 12.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
-  a { color: var(--info); }
-  .close { border: 0; background: none; color: var(--ink); font-size: 20px; cursor: pointer; }
-  .panel { max-width: 1200px; margin: 0 auto; padding: 0 16px; }
-  .tasks { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; }
-  .tasks table { width: 100%; border-collapse: collapse; font-size: 13px; }
-  .tasks td, .tasks th { text-align: left; padding: 5px 6px; border-top: 1px solid var(--line); vertical-align: top; }
-  .tasks th { border-top: 0; color: var(--muted); font-weight: 500; }
-  .tasks .scroll { overflow-x: auto; }
-  .src { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; }
-  .new, .error { color: var(--info); } .resume { color: var(--pass); } .wait, .hold { color: var(--warn); }
-  .btn { border: 1px solid var(--info); background: none; color: var(--info); border-radius: 8px; padding: 5px 12px;
-         font: inherit; cursor: pointer; }
-  form.newtask { display: grid; gap: 10px; padding: 16px; }
-  form.newtask input, form.newtask textarea, .actions textarea { width: 100%; font: inherit; color: var(--ink);
-         background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px; }
-  form.newtask textarea { min-height: 180px; font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
-  .actions { display: grid; gap: 8px; padding: 10px 16px; border-bottom: 1px solid var(--line); }
-  .actions[hidden] { display: none; }
-  .actions textarea { min-height: 70px; font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
-  .actions .btns { display: flex; gap: 8px; flex-wrap: wrap; }
-  .actions-msg { margin: 0; padding: 10px 16px; border-bottom: 1px solid var(--line); white-space: pre-wrap; }
+  .row { display: flex; gap: var(--space-2); align-items: center; justify-content: space-between; flex-wrap: wrap; }
+  h3.label { font-size: var(--text-xs); text-transform: uppercase; letter-spacing: .06em; color: var(--muted);
+             margin: 0 0 var(--space-2); font-weight: 600; }
+
+  /* header */
+  .top { max-width: var(--content-max); margin: 0 auto; padding: var(--space-5) var(--space-4) var(--space-3);
+         display: flex; flex-wrap: wrap; gap: var(--space-3) var(--space-5); align-items: center;
+         justify-content: space-between; }
+  .brand { display: flex; align-items: baseline; gap: var(--space-3); flex-wrap: wrap; min-width: 0; }
+  .brand h1 { font-size: var(--text-xl); margin: 0; letter-spacing: -.01em; }
+  .repo { font-family: var(--font-mono); font-size: var(--text-sm); color: var(--muted); background: var(--surface-2);
+          border: 1px solid var(--line); border-radius: var(--radius-pill); padding: 0 var(--space-2); }
+  .totals { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: 0; }
+  .totals div { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-md);
+                padding: var(--space-1) var(--space-3); min-width: 0; }
+  .totals dt { font-size: var(--text-xs); color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+  .totals dd { margin: 0; font-size: var(--text-lg); font-weight: 600; font-variant-numeric: tabular-nums; }
+  .totals .t-running dd { color: var(--running); }
+  .totals .t-waiting dd { color: var(--waiting); }
+  .totals .t-done dd { color: var(--done); }
+  .status-line { max-width: var(--content-max); margin: 0 auto; padding: 0 var(--space-4) var(--space-3);
+                 color: var(--muted); font-size: var(--text-sm); }
+
+  /* buttons and forms */
+  .btn { border: 1px solid var(--accent); background: none; color: var(--accent); border-radius: var(--radius-sm);
+         padding: var(--space-1) var(--space-3); font: inherit; cursor: pointer; }
+  .btn.primary { background: var(--accent); color: var(--on-accent); }
+  .btn.danger { border-color: var(--fail); color: var(--fail); }
   .btn:disabled { opacity: .5; cursor: default; }
-  .row { display: flex; gap: 8px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
-  details summary { cursor: pointer; font-weight: 600; }
-  .timeline { padding: 10px 16px; border-bottom: 1px solid var(--line); }
-  .timeline h3 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 6px; }
-  .timeline ol { list-style: none; margin: 0; padding: 0; max-height: 220px; overflow-y: auto; font-size: 13px; }
-  .timeline li { display: grid; grid-template-columns: 9em 1fr; gap: 8px; padding: 2px 0; }
-  .timeline time { color: var(--muted); font-variant-numeric: tabular-nums; }
-  .timeline .reply { display: block; color: var(--muted); white-space: pre-wrap; word-break: break-word; }
-  .now, .flow { padding: 10px 16px; border-bottom: 1px solid var(--line); }
-  .now h3, .flow h3 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 6px; }
-  .now .reply { display: block; color: var(--muted); white-space: pre-wrap; word-break: break-word; }
-  .now .timer { font-variant-numeric: tabular-nums; }
-  .flow ol { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-  .flow li { border: 1px solid var(--line); border-radius: 8px; padding: 3px 9px; font-size: 12px; background: var(--chip); }
-  .flow li small { color: var(--muted); margin-left: 4px; }
-  .flow .st-done { border-color: var(--pass); color: var(--pass); }
-  .flow .st-failed { border-color: var(--fail); color: var(--fail); }
-  .flow .st-waiting { border-color: var(--warn); color: var(--warn); }
-  .flow .st-skipped { opacity: .55; text-decoration: line-through; }
+  .close { border: 0; background: none; color: var(--ink); font-size: var(--text-xl); line-height: 1; cursor: pointer;
+           padding: var(--space-1) var(--space-2); border-radius: var(--radius-sm); }
+  input, textarea { width: 100%; font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line);
+                    border-radius: var(--radius-sm); padding: var(--space-2); }
+  textarea { font: var(--text-sm)/var(--leading) var(--font-mono); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  /* tasks across sources */
+  .panel { max-width: var(--content-max); margin: 0 auto var(--space-4); padding: 0 var(--space-4); }
+  .tasks { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-md);
+           padding: var(--space-3) var(--space-4); }
+  .tasks summary { cursor: pointer; font-weight: 600; }
+  .tasks .scroll { overflow-x: auto; margin-top: var(--space-2); }
+  .tasks table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
+  .tasks td, .tasks th { text-align: left; padding: var(--space-1) var(--space-2); border-top: 1px solid var(--line);
+                         vertical-align: top; overflow-wrap: normal; }
+  .tasks th { border-top: 0; color: var(--muted); font-weight: 500; }
+  .tasks .hint { margin: var(--space-2) 0 0; }
+  .new, .error { color: var(--accent); } .resume { color: var(--pass); } .wait, .hold { color: var(--waiting); }
+
+  /* board */
+  main#board { max-width: var(--content-max); margin: 0 auto; padding: 0 var(--space-4) var(--space-7); display: grid;
+               gap: var(--space-4); grid-template-columns: minmax(0, 1fr); align-items: start; }
+  @media (min-width: 720px) { main#board { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (min-width: 1100px) { main#board { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+  .col { background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius-lg);
+         padding: var(--space-3); min-width: 0; }
+  .col.waiting { background: var(--waiting-tint); border-color: var(--waiting); }
+  .col-head { display: flex; justify-content: space-between; align-items: center; margin: 0 0 var(--space-3);
+              padding: 0 var(--space-1); }
+  .col-head h2 { font-size: var(--text-sm); text-transform: uppercase; letter-spacing: .06em; margin: 0; }
+  .col.waiting .col-head h2 { color: var(--waiting); }
+  .count { font-size: var(--text-sm); font-weight: 600; background: var(--surface); border: 1px solid var(--line);
+           border-radius: var(--radius-pill); padding: 0 var(--space-2); font-variant-numeric: tabular-nums; }
+  .empty { margin: 0; padding: var(--space-4) var(--space-2); text-align: center; color: var(--muted);
+           border: 1px dashed var(--line); border-radius: var(--radius-md); font-size: var(--text-sm); }
+
+  /* cards */
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-md);
+          padding: var(--space-3) var(--space-4); margin-bottom: var(--space-3); cursor: pointer; min-width: 0; }
+  .card:last-child { margin-bottom: 0; }
+  .card:hover { border-color: var(--muted); }
+  .card.is-waiting { border-left: 3px solid var(--waiting); }
+  .card.is-running { border-left: 3px solid var(--running); }
+  .card-top { display: flex; gap: var(--space-2); flex-wrap: wrap; align-items: center; font-size: var(--text-sm);
+              color: var(--muted); }
+  .stage { background: var(--surface-2); border-radius: var(--radius-pill); padding: 0 var(--space-2);
+           font-size: var(--text-xs); font-weight: 600; color: var(--ink); }
+  .card .title { font-size: var(--text-md); font-weight: 600; margin: var(--space-1) 0 var(--space-2); }
+  .meta { display: flex; gap: var(--space-1) var(--space-3); flex-wrap: wrap; font-size: var(--text-sm); color: var(--muted);
+          margin-top: var(--space-2); }
+  .live { font-size: var(--text-sm); color: var(--running); margin-top: var(--space-2); display: flex;
+          align-items: center; gap: var(--space-1); }
+  .live .timer { color: var(--muted); }
+  .next { font-size: var(--text-sm); color: var(--waiting); font-weight: 600; margin-top: var(--space-2); }
+  .next::before { content: "→ "; }
+  .chips { display: flex; gap: var(--space-1); flex-wrap: wrap; margin-top: var(--space-2); }
+  .chip { background: var(--surface-2); border-radius: var(--radius-pill); padding: 0 var(--space-2);
+          font-size: var(--text-xs); }
+
+  /* status colours: one mapping everywhere */
+  .PASS, .pass, .APPROVE { color: var(--pass); }
+  .FAIL, .CHANGES, .ESCALATE, .block { color: var(--fail); }
+  .warn, .pending { color: var(--waiting); } .off { color: var(--muted); }
+
+  /* step bar */
+  .stepbar { display: flex; gap: 3px; list-style: none; margin: 0; padding: 0; align-items: center;
+             height: var(--bar-current); }
+  .stepbar li { flex: 1 1 0; min-width: 0; height: var(--bar); border-radius: var(--radius-pill); background: var(--muted); }
+  .stepbar .st-todo { opacity: .25; }
+  .stepbar .st-skipped { opacity: .12; }
+  .stepbar .st-done { background: var(--done); }
+  .stepbar .st-running { background: var(--running); animation: pulse 1.2s ease-in-out infinite; }
+  .stepbar .st-failed { background: var(--fail); }
+  .stepbar .st-waiting { background: var(--waiting); }
+  .stepbar .current { height: var(--bar-current); }
+
+  /* dialogs */
+  dialog { width: min(var(--dialog-max), 100% - 2 * var(--space-4)); max-width: none; max-height: 92vh;
+           border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface); color: var(--ink);
+           padding: 0; }
+  dialog::backdrop { background: var(--overlay); opacity: .55; }
+  #newtask { width: min(640px, 100% - 2 * var(--space-4)); }
+  form.newtask { display: grid; gap: var(--space-3); padding: var(--space-4); }
+  form.newtask label { display: grid; gap: var(--space-1); font-weight: 500; }
+  form.newtask textarea { min-height: 180px; }
+  .dlg-head { position: sticky; top: 0; z-index: 1; background: var(--surface); padding: var(--space-3) var(--space-4);
+              border-bottom: 1px solid var(--line); }
+  .dlg-head h2 { font-size: var(--text-lg); margin: 0; min-width: 0; }
+  .dlg-head .row { align-items: flex-start; flex-wrap: nowrap; }
+  .dlg-head .meta { margin-top: var(--space-1); align-items: center; }
+  .dlg-section { padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--line); }
+  .now .reply, .timeline .reply { display: block; color: var(--muted); white-space: pre-wrap; }
+  .timer { font-variant-numeric: tabular-nums; }
+  .flow ol { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-2);
+             align-items: center; }
+  .flow li { border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 2px var(--space-2);
+             font-size: var(--text-sm); background: var(--surface-2); }
+  .flow li small { color: var(--muted); margin-left: var(--space-1); }
+  .flow .st-done { border-color: var(--done); color: var(--done); }
+  .flow .st-failed { border-color: var(--fail); color: var(--fail); background: var(--fail-tint); }
+  .flow .st-waiting { border-color: var(--waiting); color: var(--waiting); background: var(--waiting-tint); }
+  .flow .st-skipped { color: var(--muted); text-decoration: line-through; }
   .flow .st-todo { color: var(--muted); border-style: dashed; }
-  .flow .st-running { border-color: var(--info); color: var(--info); animation: pulse 1.2s ease-in-out infinite; }
-  .flow .exits { margin-top: 6px; }
-  .flow .loops { margin: 6px 0 0; padding: 0; list-style: none; font-size: 12px; color: var(--muted); }
+  .flow .st-running { border-color: var(--running); color: var(--running); background: var(--running-tint);
+                      animation: pulse 1.2s ease-in-out infinite; }
+  .flow .round-line { margin: 0 0 var(--space-2); }
+  .flow .exits { margin-top: var(--space-2); }
+  .flow .loops { margin: var(--space-2) 0 0; padding: 0; list-style: none; font-size: var(--text-sm); color: var(--muted); }
   .flow .loops li { border: 0; background: none; padding: 0; }
-  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--info); margin-right: 6px;
-         animation: pulse 1.2s ease-in-out infinite; }
+  .actions { display: grid; gap: var(--space-2); background: var(--waiting-tint); }
+  .actions[hidden] { display: none; }
+  .actions h3.label { color: var(--waiting); }
+  .actions textarea { min-height: 70px; }
+  .actions .btns { display: flex; gap: var(--space-2); flex-wrap: wrap; }
+  .actions-msg { margin: 0; padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--line);
+                 white-space: pre-wrap; }
+  .timeline ol { list-style: none; margin: 0; padding: 0; max-height: var(--timeline-max); overflow-y: auto;
+                 font-size: var(--text-sm); }
+  .timeline li { display: grid; grid-template-columns: var(--time-col) minmax(0, 1fr); gap: var(--space-2);
+                 padding: 2px 0; }
+  .timeline time { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .docs-grid { display: grid; gap: var(--space-3); grid-template-columns: minmax(0, 1fr); }
+  @media (min-width: 900px) { .docs-grid { grid-template-columns: var(--files-col) minmax(0, 1fr); } }
+  .files { display: flex; flex-wrap: wrap; gap: var(--space-1); align-content: start; }
+  @media (min-width: 900px) { .files { flex-direction: column; flex-wrap: nowrap; } }
+  .files button { border: 1px solid var(--line); background: var(--surface-2); color: var(--ink);
+                  border-radius: var(--radius-sm); padding: 2px var(--space-2); font: var(--text-sm) var(--font-mono);
+                  cursor: pointer; text-align: left; overflow-wrap: anywhere; }
+  .files button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); background: var(--surface); }
+  .dot { display: inline-block; width: var(--dot); height: var(--dot); border-radius: 50%; background: var(--running);
+         margin-right: var(--space-1); flex: none; animation: pulse 1.2s ease-in-out infinite; }
   @keyframes pulse { 50% { opacity: .35; } }
+
+  /* rendered job files */
+  .md { min-width: 0; font-size: var(--text-md); }
+  .md > :first-child { margin-top: 0; }
+  .md h1, .md h2, .md h3, .md h4, .md h5, .md h6 { margin: var(--space-4) 0 var(--space-2); line-height: 1.25; }
+  .md h1 { font-size: var(--text-xl); } .md h2 { font-size: var(--text-lg); } .md h3 { font-size: var(--text-md); }
+  .md h4, .md h5, .md h6 { font-size: var(--text-sm); }
+  .md p, .md ul, .md ol, .md blockquote, .md pre, .md table { margin: 0 0 var(--space-3); }
+  .md ul, .md ol { padding-left: var(--space-5); }
+  .md blockquote { border-left: 3px solid var(--line); padding: 0 var(--space-3); color: var(--muted); margin-left: 0; }
+  .md code { background: var(--surface-2); border-radius: var(--radius-sm); padding: 0 var(--space-1); }
+  .md pre { background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius-sm);
+            padding: var(--space-3); overflow-x: auto; }
+  .md pre code { background: none; padding: 0; font-size: var(--text-sm); white-space: pre; }
+  .md table { border-collapse: collapse; display: block; overflow-x: auto; max-width: 100%; font-size: var(--text-sm); }
+  .md th, .md td { border: 1px solid var(--line); padding: var(--space-1) var(--space-2); text-align: left;
+                   vertical-align: top; }
+  .md th { background: var(--surface-2); }
+  .md hr { border: 0; border-top: 1px solid var(--line); margin: var(--space-4) 0; }
+
+  /* phones: one column, full-screen dialogs */
+  @media (max-width: 640px) {
+    .top { padding: var(--space-4) var(--space-3) var(--space-2); }
+    .panel, main#board, .status-line { padding-left: var(--space-3); padding-right: var(--space-3); }
+    dialog, #newtask { width: 100%; height: 100%; max-width: 100%; max-height: 100%; margin: 0; border: 0;
+                       border-radius: 0; }
+    .timeline li { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; }
+  }
 </style>
 </head>
 <body>
-<header>
-  <h1>Agent Factory</h1>
-  <span class="row"><span class="muted" id="status">loading…</span>
-    <button class="btn" id="newbtn" hidden onclick="newtask.showModal()">New task</button></span>
+<header class="top">
+  <div class="brand"><h1>Agent Factory</h1><span class="repo" id="repo" hidden></span></div>
+  <dl class="totals" aria-label="Totals">
+    <div class="t-running"><dt>running</dt><dd id="t-running">0</dd></div>
+    <div class="t-waiting"><dt>waiting on you</dt><dd id="t-waiting">0</dd></div>
+    <div class="t-done"><dt>done today</dt><dd id="t-done">0</dd></div>
+    <div class="t-cost"><dt>cost today / total</dt><dd id="t-cost">$0.00 / $0.00</dd></div>
+  </dl>
+  <button class="btn primary" id="newbtn" hidden onclick="newtask.showModal()">New task</button>
 </header>
+<p class="status-line" id="status">loading…</p>
 <div class="panel" id="taskpanel" hidden>
   <details class="tasks" open>
     <summary id="tasksum">Tasks across sources</summary>
     <div class="scroll"><table><thead><tr><th>action</th><th>task</th><th>job</th><th>stage</th><th>note</th></tr></thead>
     <tbody id="taskrows"></tbody></table></div>
-    <p class="muted" style="margin:8px 0 0">Start them with <code>/factory run</code> in Claude Code or
+    <p class="muted hint">Start them with <code>/factory run</code> in Claude Code or
       <code>factory/bin/run --runtime kiro|claude</code>.</p>
   </details>
 </div>
@@ -117,22 +265,28 @@
     <label>What should be built <textarea id="nt-body" required
       placeholder="What, for whom, and how you'll know it works. Intake may ask follow-up questions here."></textarea></label>
     <div class="row"><span class="muted" id="nt-msg">It goes to the local inbox; intake decides whether to build it.</span>
-      <button class="btn" type="submit">Send to the factory</button></div>
+      <button class="btn primary" type="submit">Send to the factory</button></div>
   </form>
 </dialog>
 <main id="board"></main>
-<dialog id="dlg">
-  <div class="dlg-head"><strong id="dlg-title"></strong><button class="close" aria-label="Close" onclick="dlg.close()">×</button></div>
-  <section class="now"><h3>Running now</h3><div id="dlg-now"></div></section>
-  <section class="flow"><h3>Flow</h3><div id="dlg-flow"></div></section>
-  <div class="actions" id="dlg-actions" hidden>
+<dialog id="dlg" aria-labelledby="dlg-title">
+  <header class="dlg-head">
+    <div class="row"><h2 id="dlg-title"></h2><button class="close" aria-label="Close" onclick="dlg.close()">×</button></div>
+    <div class="meta" id="dlg-meta"></div>
+  </header>
+  <section class="dlg-section now"><h3 class="label">Running now</h3><div id="dlg-now"></div></section>
+  <section class="dlg-section flow"><h3 class="label">Flow</h3><div id="dlg-flow"></div></section>
+  <section class="dlg-section actions" id="dlg-actions" hidden>
+    <h3 class="label" id="dlg-actlabel"></h3>
     <textarea id="dlg-text" placeholder="Feedback for the factory, or the reason for rejecting"></textarea>
     <span class="btns" id="dlg-btns"></span>
-  </div>
+  </section>
   <p class="actions-msg" id="dlg-msg" hidden></p>
-  <section class="timeline"><h3>Timeline</h3><ol id="dlg-timeline"></ol></section>
-  <div class="files" id="dlg-files"></div>
-  <pre id="dlg-body"></pre>
+  <section class="dlg-section timeline"><h3 class="label">Timeline</h3><ol id="dlg-timeline"></ol></section>
+  <section class="dlg-section docs"><h3 class="label">Files</h3>
+    <div class="docs-grid"><nav class="files" id="dlg-files" aria-label="Job files"></nav>
+      <article class="md" id="dlg-body"></article></div>
+  </section>
 </dialog>
 <script>
 const COLUMNS = [
@@ -141,7 +295,16 @@ const COLUMNS = [
   ["Waiting on you", ["spec-review", "needs-human", "ready"]],
   ["Done", ["merged", "rejected"]],
 ];
+const WAITING = COLUMNS[2][1], FINISHED = COLUMNS[3][1];
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+// a link built from job data: http(s) only, anything else gets no link
+const safeUrl = u => /^https?:\/\/[^\s]+$/i.test(String(u ?? "").trim()) ? String(u).trim() : "";
+const link = (url, text, cls) => {
+  const u = safeUrl(url);
+  return u ? `<a${cls ? ` class="${cls}"` : ""} href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(text)}</a>`
+           : `<span${cls ? ` class="${cls}"` : ""}>${esc(text)}</span>`;
+};
+const money = n => `$${Number(n || 0).toFixed(2)}`;
 
 async function getJSON(path) {
   const r = await fetch(path + "?t=" + Date.now());
@@ -160,37 +323,84 @@ function filesFor(job) {
   return f.concat(job.notes || []);
 }
 
+// what the human does next, for a job waiting on one
+function nextStep(job) {
+  switch (job.stage) {
+    case "spec-review": return "Approve the spec or request changes";
+    case "ready": return job.pr ? `Merge PR #${job.pr}` : "Review and merge";
+    case "needs-human": return "Read decision.md, then send feedback or reject";
+    case "needs-info": return `Answer the questions on ${job.issue}`;
+  }
+  return "";
+}
+const runnerName = r => r.kind === "agent" ? r.role : r.merge ? "merge gate" : "gate";
+const timer = since => `<span class="timer" data-since="${esc(since)}">${esc(elapsed(since))}</span>`;
+
 function card(job) {
   const i = job.intake || {};
-  const reviews = Object.entries(job.reviews || {}).map(([r, v]) => `<span class="chip ${esc(v)}">${esc(r)} ${esc(v)}</span>`).join("");
-  return `<div class="card" data-id="${esc(job.id)}" tabindex="0">
-    <div class="meta"><a class="src" href="${esc(job.issue_url)}" target="_blank" rel="noopener">${esc(job.issue)}</a><span>${esc(job.stage)}</span>
-      ${job.round ? `<span>round ${esc(job.round)}/${esc(job.round_limit)}</span>` : ""}
-      ${job.pr ? `<a href="${esc(job.pr_url)}" target="_blank" rel="noopener">PR #${esc(job.pr)}</a>` : ""}</div>
+  const flow = deriveFlow(job, EVENTS[job.id] || [], {specApproval: SPEC_APPROVAL});
+  const r = flow.running, next = nextStep(job);
+  const reviews = Object.entries(job.reviews || {}).map(([n, v]) => `<span class="chip ${esc(v)}">${esc(n)} ${esc(v)}</span>`).join("");
+  const cls = r ? " is-running" : WAITING.includes(job.stage) ? " is-waiting" : "";
+  return `<article class="card${cls}" data-id="${esc(job.id)}" tabindex="0">
+    <div class="card-top">${link(job.issue_url, job.issue, "src")}<span class="stage">${esc(job.stage)}</span>
+      ${job.round ? `<span>round ${esc(job.round)}/${esc(job.round_limit)}</span>` : ""}</div>
     <div class="title">${esc(job.title)}</div>
+    ${stepBar(flow)}
+    ${r ? `<div class="live"><span class="dot"></span><strong>${esc(runnerName(r))}</strong> · ${timer(r.since)}</div>` : ""}
+    ${next ? `<div class="next">${esc(next)}</div>` : ""}
     <div class="meta">${i.risk ? `<span>risk ${esc(i.risk)}</span>` : ""}
       ${(i.surfaces || []).map(s => `<span>${esc(s)}</span>`).join("")}
-      <span>$${Number(job.cost_usd || 0).toFixed(2)}</span>
+      <span>${money(job.cost_usd)}</span>
+      ${job.pr ? link(job.pr_url, `PR #${job.pr}`) : ""}
       ${job.learned ? `<span>learned ${esc(job.learned)}</span>` : ""}</div>
-    <div class="chips">${job.gate ? `<span class="chip ${esc(job.gate)}">gate ${esc(job.gate)}</span>` : ""}
-      ${job.qa ? `<span class="chip ${esc(job.qa)}">qa-review ${esc(job.qa)}</span>` : ""}${reviews}</div>
-  </div>`;
+    ${job.gate || job.qa || reviews ? `<div class="chips">${job.gate ? `<span class="chip ${esc(job.gate)}">gate ${esc(job.gate)}</span>` : ""}
+      ${job.qa ? `<span class="chip ${esc(job.qa)}">qa-review ${esc(job.qa)}</span>` : ""}${reviews}</div>` : ""}
+  </article>`;
 }
 
+// ---- the board: jobs/index.json, each job.json and each job's events.jsonl, every 5 s ----
 let JOBS = {};
+const EVENTS = {}, FINAL = new Set();  // events per job; finished jobs whose log is read once
+async function fetchLog(id) {
+  try {
+    const r = await fetch(`jobs/${encodeURIComponent(id)}/events.jsonl?t=${Date.now()}`);
+    return r.ok ? parseLog(await r.text()) : [];
+  } catch (e) { return []; }  // no log: empty
+}
+const sameDay = (at, day) => { const t = new Date(at); return !isNaN(t) && t.toDateString() === day; };
+function renderTotals() {
+  const jobs = Object.values(JOBS), today = new Date().toDateString();
+  const running = jobs.filter(j => deriveFlow(j, EVENTS[j.id] || [], {specApproval: SPEC_APPROVAL}).running).length;
+  const costToday = jobs.reduce((s, j) => s + (EVENTS[j.id] || [])
+    .filter(e => e.type === "agent-finish" && sameDay(e.at, today)).reduce((t, e) => t + Number(e.cost_usd || 0), 0), 0);
+  const total = jobs.reduce((s, j) => s + Number(j.cost_usd || 0), 0);
+  document.getElementById("t-running").textContent = running;
+  document.getElementById("t-waiting").textContent = jobs.filter(j => WAITING.includes(j.stage)).length;
+  document.getElementById("t-done").textContent = jobs.filter(j => j.stage === "merged" && sameDay(j.ended, today)).length;
+  document.getElementById("t-cost").textContent = `${money(costToday)} / ${money(total)}`;
+}
 async function load() {
   try {
     const index = await getJSON("jobs/index.json");
     const jobs = await Promise.all(index.jobs.map(id => getJSON(`jobs/${id}/job.json`).catch(() => null)));
     JOBS = Object.fromEntries(jobs.filter(Boolean).map(j => [j.id, j]));
+    await Promise.all(Object.values(JOBS).map(async j => {
+      const done = FINISHED.includes(j.stage);
+      if (done && FINAL.has(j.id)) return;
+      EVENTS[j.id] = await fetchLog(j.id);
+      if (done) FINAL.add(j.id); else FINAL.delete(j.id);
+    }));
     const board = document.getElementById("board");
     board.innerHTML = COLUMNS.map(([name, stages]) => {
       const list = Object.values(JOBS).filter(j => stages.includes(j.stage)).reverse();
-      return `<section class="col"><h2>${name} · ${list.length}</h2>${list.map(card).join("") || '<p class="muted">Nothing here.</p>'}</section>`;
+      return `<section class="col${stages === WAITING ? " waiting" : ""}" aria-label="${esc(name)}">
+        <div class="col-head"><h2>${esc(name)}</h2><span class="count">${list.length}</span></div>
+        ${list.map(card).join("") || '<p class="empty">Nothing here.</p>'}</section>`;
     }).join("");
-    const total = Object.values(JOBS).reduce((s, j) => s + Number(j.cost_usd || 0), 0);
+    renderTotals();
     document.getElementById("status").textContent =
-      `${Object.keys(JOBS).length} jobs · $${total.toFixed(2)} API-equivalent · updated ${new Date().toLocaleTimeString()}`;
+      `${Object.keys(JOBS).length} jobs · costs are API-equivalent · updated ${new Date().toLocaleTimeString()}`;
     if (dlg.open && SHOWN && LIVE.id === SHOWN) scheduleLive();
   } catch (e) {
     document.getElementById("status").textContent = "No jobs yet. Serve the board with factory/bin/dashboard to see tasks and add new ones.";
@@ -221,6 +431,11 @@ async function initApi() {
     const info = await r.json();
     API = true;
     SPEC_APPROVAL = info.spec_approval === true;
+    if (typeof info.repo === "string" && info.repo) {
+      const repo = document.getElementById("repo");
+      repo.textContent = info.repo;
+      repo.hidden = false;
+    }
     document.getElementById("taskpanel").hidden = false;
     document.getElementById("newbtn").hidden = !info.local;
     loadTasks(); setInterval(loadTasks, 30000);
@@ -254,6 +469,7 @@ const ACTIONS = {
   "ready": [["Merge PR", "merge-pr", false, true], ["Send feedback", "feedback", true, false],
             ["Reject", "reject", true, true]],
 };
+const ACTS_ON = {"spec-review": "spec review", "needs-human": "needs a human", "ready": "ready to merge"};
 let SHOWN = null, BUSY = false;
 function renderActions(job) {
   const box = document.getElementById("dlg-actions"), btns = document.getElementById("dlg-btns");
@@ -264,8 +480,9 @@ function renderActions(job) {
   }
   const list = API ? ACTIONS[job.stage] || [] : [];
   box.hidden = !list.length;
+  document.getElementById("dlg-actlabel").textContent = `Waiting on you: ${ACTS_ON[job.stage] || job.stage}`;
   btns.innerHTML = list.map(([label, action], i) =>
-    `<button class="btn" type="button" data-i="${i}"${BUSY ? " disabled" : ""}>${esc(label)}</button>`).join("");
+    `<button class="btn${i === 0 && action !== "reject" ? " primary" : action === "reject" ? " danger" : ""}" type="button" data-i="${i}"${BUSY ? " disabled" : ""}>${esc(label)}</button>`).join("");
   btns.onclick = e => { const b = e.target.closest("button"); if (b) act(job, list[Number(b.dataset.i)]); };
   document.getElementById("dlg-text").hidden = !list.some(a => a[2]);
 }
@@ -440,24 +657,126 @@ function deriveFlow(job, events, opts) {
   for (const s of steps) if (s.id === live) s.state = "running";
   return {round, roundLimit: Number(job.round_limit) || 0, steps, exits, rounds, running, last};
 }
-// ---- flow:end
 
 const STATE_TEXT = {done: "done", running: "running", failed: "failed", waiting: "waiting", skipped: "skipped",
                     todo: "not reached"};
+// the card's compact step bar: one segment per flow step, the current one marked
+function stepBar(flow) {
+  const e = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+  const steps = flow.steps || [];
+  let cur = steps.findIndex(s => s.state === "running");
+  if (cur < 0) cur = steps.findIndex(s => s.state === "waiting" || s.state === "failed");
+  if (cur < 0) for (let i = steps.length - 1; i >= 0 && cur < 0; i--) if (steps[i].state === "done") cur = i;
+  return `<ol class="stepbar">${steps.map((s, i) => {
+    const text = e(`${s.label}: ${STATE_TEXT[s.state] || s.state}`);
+    return `<li class="st-${e(s.state)}${i === cur ? " current" : ""}" data-step="${e(s.id)}" title="${text}" aria-label="${text}"></li>`;
+  }).join("")}</ol>`;
+}
+// ---- flow:end
+
+// ---- job files rendered as markdown: escape everything first, then add markup (no DOM, fetch or globals) ----
+// ---- markdown:begin
+function renderMarkdown(text) {
+  const escape = s => s.replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+  const src = escape(String(text ?? "").replace(/\u0000/g, "").replace(/\r\n?/g, "\n"));
+  const FENCE = /^ {0,3}(`{3,}|~{3,})/, HEADING = /^ {0,3}(#{1,6})\s+(.*?)\s*#*\s*$/, HR = /^ {0,3}([-*_])( *\1){2,} *$/;
+  const QUOTE = /^ {0,3}&gt; ?/, ITEM = /^( *)([-*+]|\d{1,9}[.)])\s+(.*)$/, SEP = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
+  // a link only for http(s), #, / or a relative URL without a scheme
+  const safe = url => !/[\s\u0000-\u001f\u007f]/.test(url)
+    && (/^(https?:\/\/|#|\/)/i.test(url) || !/^[^\/?#]*:/.test(url));
+  function inline(s) {
+    const keep = [];
+    const hold = html => `\u0000${keep.push(html) - 1}\u0000`;
+    s = s.replace(/(`+)([^`]|[^`][\s\S]*?[^`])\1(?!`)/g, (m, t, code) => hold(`<code>${code.trim()}</code>`));
+    s = s.replace(/\[([^\]]*)\]\(([^)]*)\)/g, (m, label, url) => {
+      const u = url.trim();
+      return safe(u) && u === url ? hold(`<a href="${u}" target="_blank" rel="noopener noreferrer">`) + label + hold("</a>") : m;
+    });
+    s = s.replace(/\*\*(?=\S)([\s\S]*?\S)\*\*/g, "<strong>$1</strong>");
+    s = s.replace(/(^|[^*\w])\*(?=[^\s*])([^*]*?[^\s*])\*(?![*\w])/g, "$1<em>$2</em>");
+    return s.replace(/\u0000(\d+)\u0000/g, (m, n) => keep[Number(n)]);
+  }
+  const cells = row => row.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map(c => inline(c.trim()));
+  const starts = (lines, i) => FENCE.test(lines[i]) || HEADING.test(lines[i]) || HR.test(lines[i]) || QUOTE.test(lines[i])
+    || ITEM.test(lines[i]) || (lines[i].includes("|") && i + 1 < lines.length && SEP.test(lines[i + 1]) && lines[i + 1].includes("-"));
+  function blocks(lines) {
+    const out = [];
+    let i = 0;
+    while (i < lines.length) {
+      const line = lines[i];
+      let m;
+      if (!line.trim()) { i++; continue; }
+      if ((m = line.match(FENCE))) {
+        const body = [];
+        for (i++; i < lines.length; i++) {
+          const c = lines[i].match(/^ {0,3}(`{3,}|~{3,})\s*$/);
+          if (c && c[1][0] === m[1][0] && c[1].length >= m[1].length) break;
+          body.push(lines[i]);
+        }
+        i++;
+        out.push(`<pre><code>${body.join("\n")}</code></pre>`);
+      } else if ((m = line.match(HEADING))) {
+        out.push(`<h${m[1].length}>${inline(m[2])}</h${m[1].length}>`);
+        i++;
+      } else if (HR.test(line)) {
+        out.push("<hr>");
+        i++;
+      } else if (QUOTE.test(line)) {
+        const body = [];
+        for (; i < lines.length && QUOTE.test(lines[i]); i++) body.push(lines[i].replace(QUOTE, ""));
+        out.push(`<blockquote>${blocks(body)}</blockquote>`);
+      } else if (line.includes("|") && i + 1 < lines.length && SEP.test(lines[i + 1]) && lines[i + 1].includes("-")) {
+        const head = cells(line), rows = [];
+        for (i += 2; i < lines.length && lines[i].trim() && lines[i].includes("|"); i++) rows.push(cells(lines[i]));
+        out.push(`<table><thead><tr>${head.map(c => `<th>${c}</th>`).join("")}</tr></thead><tbody>`
+          + rows.map(r => `<tr>${r.map(c => `<td>${c}</td>`).join("")}</tr>`).join("") + "</tbody></table>");
+      } else if ((m = line.match(ITEM))) {
+        const indent = m[1].length, ordered = /\d/.test(m[2]), items = [];
+        while (i < lines.length) {
+          const it = lines[i].match(ITEM);
+          if (!it || it[1].length !== indent || /\d/.test(it[2]) !== ordered) break;
+          const first = [it[3]], rest = [];
+          for (i++; i < lines.length; i++) {
+            const l = lines[i], lead = l.search(/\S/);
+            if (lead < 0) {  // a blank line ends the item unless indented content follows
+              if (i + 1 < lines.length && lines[i + 1].search(/\S/) > indent) { rest.push(""); continue; }
+              const next = i + 1 < lines.length && lines[i + 1].match(ITEM);
+              if (next && next[1].length === indent) i++;  // a loose list goes on
+              break;
+            }
+            if (lead <= indent && starts(lines, i)) break;  // a sibling item or another block
+            if (!rest.length && !starts(lines, i)) first.push(l.trim());  // the item's text, wrapped
+            else rest.push(l.slice(Math.min(lead, indent + 2)));  // nested blocks
+          }
+          items.push(`<li>${inline(first.join("\n"))}${rest.some(l => l.trim()) ? blocks(rest) : ""}</li>`);
+        }
+        const start = ordered ? parseInt(m[2], 10) : 1;
+        out.push(ordered ? `<ol${start !== 1 ? ` start="${start}"` : ""}>${items.join("")}</ol>` : `<ul>${items.join("")}</ul>`);
+      } else {
+        const para = [];
+        for (; i < lines.length && lines[i].trim() && (!para.length || !starts(lines, i)); i++) para.push(lines[i].trim());
+        out.push(`<p>${inline(para.join("\n"))}</p>`);
+      }
+    }
+    return out.join("\n");
+  }
+  return blocks(src.split("\n"));
+}
+// ---- markdown:end
+
 function renderFlow(f) {
   const item = s => `<li class="st-${esc(s.state)}">${esc(s.label)}`
     + (s.detail ? ` <small>${esc(s.detail)}</small>` : "") + ` <small>· ${esc(STATE_TEXT[s.state] || s.state)}</small></li>`;
   const loops = f.rounds.filter(r => r.outcome !== "current").map(r =>
     `<li>↺ ${esc(`round ${r.n}: ${r.outcome} → round ${r.n + 1}`)}</li>`).join("");
   document.getElementById("dlg-flow").innerHTML =
-    `<p class="muted" style="margin:0 0 6px">${f.round ? esc(`round ${f.round} of ${f.roundLimit}`) : "no build round yet"}</p>`
+    `<p class="muted round-line">${f.round ? esc(`round ${f.round} of ${f.roundLimit}`) : "no build round yet"}</p>`
     + `<ol>${f.steps.map(item).join("")}</ol>`
     + (f.exits.length ? `<ol class="exits">${f.exits.map(item).join("")}</ol>` : "")
     + (loops ? `<ul class="loops">${loops}</ul>` : "");
 }
 function renderNow(f) {
   const r = f.running, box = document.getElementById("dlg-now");
-  const timer = since => `<span class="timer" data-since="${esc(since)}">${esc(elapsed(since))}</span>`;
   if (r && r.kind === "agent") {
     box.innerHTML = `<span class="dot"></span><strong>${esc(r.role)}</strong> · `
       + esc([r.runtime, r.model, `round ${r.round}`].filter(Boolean).join(" · ")) + ` · ${timer(r.since)}`;
@@ -472,13 +791,22 @@ function renderNow(f) {
     box.innerHTML = '<span class="muted">Nothing running</span>';
   }
 }
+// the dialog header: title, task, stage, PR, cost and elapsed time (started → ended, or → now)
+function renderHead(job) {
+  document.getElementById("dlg-title").textContent = job.title || job.id;
+  const took = job.ended ? esc(duration((Date.parse(job.ended) - Date.parse(job.started)) / 1000)) : timer(job.started);
+  document.getElementById("dlg-meta").innerHTML = [link(job.issue_url, job.issue, "src"), `<span class="muted">${esc(job.id)}</span>`,
+    `<span class="stage">${esc(job.stage)}</span>`, job.pr ? link(job.pr_url, `PR #${job.pr}`) : "",
+    `<span>${money(job.cost_usd)}</span>`, job.started ? `<span>elapsed ${took}</span>` : ""].join("");
+}
 function elapsed(since) {
   const t = Date.parse(since);
   return isNaN(t) ? "" : duration((Date.now() - t) / 1000);
 }
 function tickTimers() {
-  document.querySelectorAll("#dlg-now .timer").forEach(el => { el.textContent = elapsed(el.dataset.since); });
+  document.querySelectorAll(".timer[data-since]").forEach(el => { el.textContent = elapsed(el.dataset.since); });
 }
+setInterval(tickTimers, 1000);
 let TIMELINE_COUNT = -1;
 function renderTimeline(events) {
   if (events.length === TIMELINE_COUNT) return;
@@ -494,12 +822,13 @@ function renderTimeline(events) {
 }
 
 // ---- live updates of the open dialog: the SSE stream when served, else polling every 2 s ----
-const LIVE = {id: null, events: [], source: null, poll: null, tick: null, render: null, flow: null};
+const LIVE = {id: null, events: [], source: null, poll: null, render: null, flow: null, head: null};
 function renderLive() {
   LIVE.render = null;
   const job = JOBS[LIVE.id];
   if (!job || SHOWN !== LIVE.id) return;
-  document.getElementById("dlg-title").textContent = `${job.id} · ${job.stage}`;
+  const head = JSON.stringify(job);
+  if (head !== LIVE.head) { LIVE.head = head; renderHead(job); }
   renderActions(job);
   renderTimeline(LIVE.events);
   const f = deriveFlow(job, LIVE.events, {specApproval: SPEC_APPROVAL, now: Date.now()});
@@ -539,14 +868,13 @@ function startPolling(id) {
 }
 function stopLive() {
   if (LIVE.source) LIVE.source.close();
-  clearInterval(LIVE.poll); clearInterval(LIVE.tick); clearTimeout(LIVE.render);
-  Object.assign(LIVE, {id: null, events: [], source: null, poll: null, tick: null, render: null, flow: null});
+  clearInterval(LIVE.poll); clearTimeout(LIVE.render);
+  Object.assign(LIVE, {id: null, events: [], source: null, poll: null, render: null, flow: null, head: null});
   TIMELINE_COUNT = -1;
 }
 function startLive(id) {
   stopLive();
   LIVE.id = id;
-  LIVE.tick = setInterval(tickTimers, 1000);
   if (!API || typeof EventSource === "undefined") return startPolling(id);
   const source = new EventSource(`api/jobs/${encodeURIComponent(id)}/events`);
   LIVE.source = source;
@@ -571,22 +899,23 @@ dlg.addEventListener("close", () => { SHOWN = null; stopLive(); });
 let CURRENT_FILE = "issue.md";
 async function show(id, file) {
   const job = JOBS[id];
-  document.getElementById("dlg-title").textContent = `${job.id} · ${job.stage}`;
   const switched = SHOWN !== id;
   if (switched) {
     for (const el of ["dlg-timeline", "dlg-flow", "dlg-now"]) document.getElementById(el).innerHTML = "";
   }
+  renderHead(job);
   renderActions(job);
   if (switched) startLive(id);
   const files = filesFor(job);
   file = file || "issue.md";
   CURRENT_FILE = file;
   const box = document.getElementById("dlg-files");
-  box.innerHTML = files.map(f => `<button data-f="${esc(f)}" aria-pressed="${f === file}">${esc(f)}</button>`).join("");
-  box.onclick = e => { if (e.target.dataset.f) show(id, e.target.dataset.f); };
+  box.innerHTML = files.map(f => `<button type="button" data-f="${esc(f)}" aria-pressed="${f === file}">${esc(f)}</button>`).join("");
+  box.onclick = e => { const b = e.target.closest("button"); if (b && b.dataset.f) show(id, b.dataset.f); };
   const body = document.getElementById("dlg-body");
   const r = await fetch(`jobs/${id}/${file}?t=${Date.now()}`);
-  body.textContent = r.ok ? await r.text() : `${file} doesn't exist yet.`;
+  if (r.ok) body.innerHTML = renderMarkdown(await r.text());
+  else body.textContent = `${file} doesn't exist yet.`;
   if (!dlg.open) dlg.showModal();
   scheduleLive();
 }
