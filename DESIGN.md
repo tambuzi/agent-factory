@@ -177,8 +177,10 @@ A command counts only if all of these hold:
   `gh api repos/{owner}/{repo}/collaborators/<login>/permission` and accepts
   `admin`, `maintain` or `write`. It asks only about commands that survive the other
   checks, once per login per `job queue` pass (cached in the process), and only for
-  logins that look like GitHub logins. A failed lookup is an `error` row, and the
-  comment stays pending. This widening applies only to commands: intake replies and
+  logins that look like GitHub logins. A failed lookup (404, network error, an odd
+  login) fails closed: that commenter counts as untrusted for the pass, gets the usual
+  notice, and the job's other comments are still handled, so one bad comment can't jam
+  steering. This widening applies only to commands: intake replies and
   `issue.md` still trust only the author and the operator.
 
 No replay: each comment considered gets a sha256 fingerprint (where, author, time,

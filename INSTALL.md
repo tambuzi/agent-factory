@@ -77,7 +77,8 @@ by all jobs, keep `concurrency: 1` or make sure jobs don't trip over each other'
   `JIRA_API_TOKEN` (Cloud) or a bearer token (`auth: "bearer"`, `api: 2`, Server).
   `operators` lists the account ids of the people who run the factory (Cloud
   `accountId`, Server/Data Center username), never display names; their comments are
-  trusted like the reporter's. For
+  trusted like the reporter's. After upgrading, run `factory/bin/sources sync` so the
+  courier refreshes the account ids in the Jira cache. For
   any other tracker, point `sources.command` at a script (see `factory/lib/factory_core/sources/command.py`).
 - `spec_approval`: `true` parks every job after the spec (`spec-review`) until someone
   runs `factory/bin/job approve-spec <task>` or sends changes with `job feedback`. Off
