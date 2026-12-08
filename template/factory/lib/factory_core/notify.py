@@ -15,6 +15,7 @@ import subprocess
 import sys
 from typing import Dict, List
 
+from . import events
 from .common import CONFIG, REPO, job_dir, now
 
 DEFAULT_STAGES = ["spec-review", "needs-info", "needs-human", "ready", "merged", "rejected"]
@@ -107,5 +108,6 @@ def _run(job: dict, stage: str) -> None:
             if f.read(1) != b"\n":
                 log.write("\n")
         log.write(result + "\n")
+    events.append(job["id"], "notify", stage=stage, result=result)
     if result != "exit 0":
         print(f"notify: {result} (see {log_path})", file=sys.stderr)

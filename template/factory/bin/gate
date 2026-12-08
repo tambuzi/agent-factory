@@ -24,7 +24,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 
-from factory_core import integrations, serve  # noqa: E402
+from factory_core import events, integrations, serve  # noqa: E402
 from factory_core.common import CONFIG, FACTORY, JOBS, Refused, run, write_atomic  # noqa: E402
 
 CHECKS = FACTORY / "checks.sh"
@@ -79,6 +79,7 @@ def gate(job_id, merge):
     worktree = job["worktree"]
     if job["round"] < 1:
         die(f"{job_id} hasn't started a build round")
+    events.append(job_id, "gate-start", round=job["round"], merge=merge)
     round_dir = JOBS / job_id / f"round-{job['round']}"
     round_dir.mkdir(parents=True, exist_ok=True)
     commit = git(worktree, "rev-parse", "HEAD").strip()
@@ -116,6 +117,8 @@ def gate(job_id, merge):
                  "## Protected paths\n" + ("\n".join(f"- {p}" for p in protected) if protected else "None changed.")
                  + f"\n\n## qa-review\n{qa_section}\n\n## Code graph\n{graph_note}\n"
                  + f"\n## checks.sh\nExit {code} in {seconds}s. Last {TAIL} lines of {name}.log:\n\n```\n{tail}\n```\n")
+    events.append(job_id, "gate-result", round=job["round"], merge=merge, verdict=verdict, commit=commit,
+                  checks_exit=code, checks_seconds=seconds, qa=qa_label, protected=protected)
     print(f"GATE: {verdict} ({job_id} round {job['round']}, checks.sh exit {code} in {seconds}s, qa-review {qa_label}"
           + (f", protected paths changed: {', '.join(protected)}" if protected else "") + ")")
     sys.exit(0 if verdict == "PASS" else 1)

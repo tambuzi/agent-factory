@@ -18,7 +18,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Dict, List, Optional
 
-from . import integrations, notify, sources
+from . import events, integrations, notify, sources
 from .common import (BIN, CONFIG, JOBS, MARKER, REPO, TERMINAL, WAITING, Refused, body_after_header,
                      first_line, header, job_dir, now, run, section, write_atomic)
 
@@ -71,6 +71,8 @@ def task(job: dict):
 def tell(job: dict, body: str) -> None:
     s, ref = task(job)
     s.comment(ref, body)
+    title = next((line.strip() for line in body.splitlines() if line.strip()), "")
+    events.append(job["id"], "comment", task=job["issue"], title=title)
 
 
 def mark(job: dict, state: str) -> None:
@@ -519,6 +521,7 @@ def advance(job: dict, stage: str) -> dict:
     job["stage"] = stage
     job["ended"] = now() if stage in TERMINAL | WAITING else None
     notify.record(job, stage)
+    events.append(job["id"], "stage", **{"from": old, "to": stage, "round": job["round"]})
     return job
 
 
@@ -654,14 +657,21 @@ def steer(job: dict, can_start: bool) -> str:
     st.setdefault("handled", [])
     st.setdefault("untrusted_noted", False)
     outcome, changed = "", False
+
+    def log(c: dict, result: str) -> None:
+        events.append(job["id"], "command", who=c["who"], where=c["where"], kind=command_kind(c["arg"])[0],
+                      outcome=result)
+
     for c in steer_commands(job):
         if outcome == "acted":
             st["handled"].append(c["fingerprint"])
             changed = True
+            log(c, "not-used")
             continue
         if not c["trusted"]:
             st["handled"].append(c["fingerprint"])
             changed = True
+            log(c, "ignored-untrusted")
             if not st["untrusted_noted"]:
                 tell(job, "### Factory: `/factory` command ignored\n\n`/factory` commands from people who "
                           "can't steer this job are ignored. The task's author, the person running the "
@@ -679,6 +689,7 @@ def steer(job: dict, can_start: bool) -> str:
         if why:
             st["handled"].append(c["fingerprint"])
             changed = True
+            log(c, "not-used")
             tell(job, f"### Factory: `/factory` command not used\n\n{c['who']}: {why}")
             continue
         if kind != "reject" and not can_start:
@@ -701,8 +712,10 @@ def steer(job: dict, can_start: bool) -> str:
                 feedback(job, text, sender=sender)
                 ack = f"feedback from {c['who']}, starting round {job['round']}"
         except Refused as e:
+            log(c, "not-used")
             tell(job, f"### Factory: `/factory` command not used\n\n{c['who']}: {e}")
             continue
+        log(c, "acted")
         tell(job, f"### Factory: {ack}")
         outcome = "acted"
     if changed:
@@ -836,25 +849,30 @@ def feedback(job: dict, text: str, sender: Optional[str] = None) -> str:
             f"{job['id']} is in {job['stage']}, not spec-review, needs-human or ready")
     require(text.strip(), "no feedback on stdin")
     d = job_dir(job["id"])
+    sender = sender or who()
     if job["stage"] == "spec-review":
         k = len(list(d.glob("spec-feedback-*.md"))) + 1
         write_atomic(d / f"spec-feedback-{k}.md",
-                     f"# Spec feedback {k}\n\nFrom {sender or who()} on spec version {job.get('spec_version', 1)}."
+                     f"# Spec feedback {k}\n\nFrom {sender} on spec version {job.get('spec_version', 1)}."
                      f"\n\n{text.strip()}\n")
+        events.append(job["id"], "feedback", kind="spec", file=f"spec-feedback-{k}.md", sender=sender)
         save(advance(sync(job), "spec"))
         return f"{job['id']}: spec-feedback-{k}.md, back to the spec writer"
     k = len(list(d.glob("feedback-*.md"))) + 1
     write_atomic(d / f"feedback-{k}.md",
-                 f"# Feedback {k}\n\nFrom {sender or who()} while the job was {job['stage']}.\n\n{text.strip()}\n")
+                 f"# Feedback {k}\n\nFrom {sender} while the job was {job['stage']}.\n\n{text.strip()}\n")
+    events.append(job["id"], "feedback", kind="build", file=f"feedback-{k}.md", sender=sender)
     save(advance(sync(job), "build"))
     return f"{job['id']}: feedback-{k}.md, round {job['round']}"
 
 
 def approve_spec(job: dict, note: str = "", sender: Optional[str] = None) -> str:
     require(job["stage"] == "spec-review", f"{job['id']} is in {job['stage']}, not spec-review")
+    sender = sender or who()
     write_atomic(job_dir(job["id"]) / "spec-approval.md",
-                 f"APPROVED\n\nBy {sender or who()} at {now()}, spec version {job.get('spec_version', 1)}.\n"
+                 f"APPROVED\n\nBy {sender} at {now()}, spec version {job.get('spec_version', 1)}.\n"
                  + (f"\n{note.strip()}\n" if note.strip() else ""))
+    events.append(job["id"], "spec-approved", sender=sender)
     save(advance(sync(job), "build"))
     return f"{job['id']}: spec approved, building round {job['round']}"
 
@@ -862,8 +880,10 @@ def approve_spec(job: dict, note: str = "", sender: Optional[str] = None) -> str
 def reject(job: dict, text: str, sender: Optional[str] = None) -> str:
     require(job["stage"] in WAITING, f"{job['id']} is in {job['stage']}, not waiting")
     require(text.strip(), "no reason on stdin")
+    sender = sender or who()
     write_atomic(job_dir(job["id"]) / "rejection.md",
-                 f"REJECTED\n\nBy {sender or who()} while the job was {job['stage']}.\n\n{text.strip()}\n")
+                 f"REJECTED\n\nBy {sender} while the job was {job['stage']}.\n\n{text.strip()}\n")
+    events.append(job["id"], "rejected-by", sender=sender)
     save(advance(sync(job), "rejected"))
     return f"{job['id']}: rejected"
 

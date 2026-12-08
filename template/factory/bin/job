@@ -15,6 +15,7 @@ Usage:
   job agents <job> <json>           record the routed agent set (called by factory/bin/route)
   job session <job> <role> <runtime> <id>   remember an agent session to resume (factory/bin/agent)
   job cost <job> <json>             append one headless agent run's cost (factory/bin/agent)
+  job event <job> <type> [key=value ...]   append an event to the job's events.jsonl (no lock)
   job sync <job>                    refresh reviews, gate, qa and cost from the job's files
   job show <job>                    print job.json
   job summary [<job>...]            table of jobs: issue, stage, PR, cost, time
@@ -24,19 +25,51 @@ Usage:
 """
 
 import json
+import re
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 
 from factory_core import jobs as J  # noqa: E402
-from factory_core import sources  # noqa: E402
-from factory_core.common import Refused  # noqa: E402
+from factory_core import events, sources  # noqa: E402
+from factory_core.common import JOBS, Refused  # noqa: E402
+
+KEY = re.compile(r"[a-z_][a-z0-9_]*")
 
 
 def die(msg):
     print(f"job: {msg}", file=sys.stderr)
     sys.exit(1)
+
+
+def job_id_unlocked(arg):
+    """The job id for a job id or task key, read from job.json without taking the job lock."""
+    if arg.isdigit() or ":" in arg:
+        key = sources.normalize(arg)
+        for path in sorted(JOBS.glob("*/job.json")) if JOBS.exists() else []:
+            if json.loads(path.read_text()).get("issue") == key:
+                return path.parent.name
+        die(f"no job for task {key}")
+    if "/" in arg or arg.startswith(".") or not (JOBS / arg / "job.json").is_file():
+        die(f"no job {arg}")
+    return arg
+
+
+def event(args):
+    """`job event <job> <type> [key=value ...]`: validate everything, then append one line."""
+    job_id, type_ = job_id_unlocked(args[0]), args[1]
+    if not events.TYPE.fullmatch(type_):
+        die(f"bad event type {type_!r}: use lowercase letters, digits and dashes")
+    fields = {}
+    for arg in args[2:]:
+        key, eq, value = arg.partition("=")
+        if not eq:
+            die(f"expected key=value, got {arg!r}")
+        if not KEY.fullmatch(key) or key in events.RESERVED:
+            die(f"bad key {key!r}: use lowercase letters, digits and underscores, but not {', '.join(events.RESERVED)}")
+        fields[key] = int(value) if re.fullmatch(r"[0-9]+", value) else value
+    events.append(job_id, type_, **fields)
 
 
 def main(argv):
@@ -91,6 +124,8 @@ def main(argv):
             J.set_session(J.resolve(args[0]), args[1], args[2], args[3])
         elif cmd == "cost" and len(args) == 2:
             J.record_cost(J.resolve(args[0]), json.loads(args[1]))
+        elif cmd == "event" and len(args) >= 2:
+            event(args)
         elif cmd == "sync" and len(args) == 1:
             job = J.sync(J.resolve(args[0]))
             J.save(job)

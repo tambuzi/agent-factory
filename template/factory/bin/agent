@@ -24,7 +24,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 
-from factory_core import runtimes  # noqa: E402
+from factory_core import events, runtimes  # noqa: E402
 from factory_core.common import BIN, JOBS, REPO, Refused, job_header, port_for, runtime_for  # noqa: E402
 from factory_core.render import load_roles  # noqa: E402
 
@@ -130,12 +130,22 @@ def main(argv):
     if runtime == "kiro" and role == "builder" and job["round"] > 1 and not fresh:
         resume = True
     out_path, pattern = output_for(job, role)
+    model = model_for(job, role)
+    events.append(job["id"], "agent-start", role=role, runtime=runtime, model=model, round=job["round"])
     started = time.time()
+    costs = []
+
+    def finish(reply, code, res=None):
+        known = [c for c in costs if c is not None]
+        events.append(job["id"], "agent-finish", role=role, runtime=runtime, model=(res and res.model) or model,
+                      round=job["round"], reply=reply, seconds=int(time.time() - started),
+                      cost_usd=sum(known) if known else None, exit=code)
+
     try:
         res = runtimes.invoke(role, prompt_for(job, role, note), job_folder=JOBS / job["id"], cwd=cwd,
-                              model=model_for(job, role), runtime=runtime,
+                              model=model, runtime=runtime,
                               session_id=session.get("id") if resume else None, resume=resume)
-        record(job, role, res)
+        costs.append(record(job, role, res))
         if res.exit_code == 0 and out_path and not written_since(out_path, started):
             body = salvage(res.text, pattern)
             if body:
@@ -146,20 +156,24 @@ def main(argv):
             else:
                 nudge = (f"You finished without writing {out_path}. Write it now, in the format your "
                          f"instructions give (its first line must match `{pattern}`), then reply with that first line.")
-                res = runtimes.invoke(role, nudge, job_folder=JOBS / job["id"], cwd=cwd, model=model_for(job, role),
+                res = runtimes.invoke(role, nudge, job_folder=JOBS / job["id"], cwd=cwd, model=model,
                                       runtime=runtime, session_id=res.session_id, resume=True)
-                record(job, role, res)
+                costs.append(record(job, role, res))
                 if res.exit_code == 0 and not written_since(out_path, started):
                     body = salvage(res.text, pattern)
                     if body:
                         out_path.parent.mkdir(parents=True, exist_ok=True)
                         out_path.write_text(body)
     except Refused as e:
+        finish(str(e), 2)
         die(str(e))
     if out_path and not written_since(out_path, started) and res.exit_code == 0:
         print(f"agent: {role} did not write {out_path.name}", file=sys.stderr)
-    print(res.reply or f"(no reply; exit {res.exit_code})")
-    sys.exit(0 if res.exit_code == 0 else 1)
+    reply = res.reply or f"(no reply; exit {res.exit_code})"
+    code = 0 if res.exit_code == 0 else 1
+    finish(reply, code, res)
+    print(reply)
+    sys.exit(code)
 
 
 def record(job, role, res):
@@ -169,6 +183,7 @@ def record(job, role, res):
     subprocess.run([job_bin, "cost", job["id"], json.dumps({
         "role": role, "runtime": res.runtime, "model": res.model, "round": job["round"],
         "cost_usd": res.cost_usd, "exit": res.exit_code})], capture_output=True)
+    return res.cost_usd
 
 
 def courier(role, note):
