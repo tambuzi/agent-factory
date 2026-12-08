@@ -79,7 +79,8 @@ Everything goes through the scripts:
   written by the scripts. `factory/bin/agent` and `factory/bin/gate` record their own
   events; `factory/bin/job event <id> <type> key=value ...` is there for any agent run
   that doesn't go through `factory/bin/agent`. The dashboard's job dialog shows it as a
-  timeline.
+  timeline, with the job's flow (steps, rounds, what's running now), updated live from
+  `GET /api/jobs/<job>/events` (or polled every 2 s as a static file).
 - **Steering by comment**: people can also comment `/factory approve`,
   `/factory reject <reason>` or `/factory <feedback>` on a waiting job's task or, on
   GitHub, its PR. `factory/bin/job queue` (and so `factory/bin/run`) acts on it and may

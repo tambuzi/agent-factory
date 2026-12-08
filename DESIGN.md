@@ -214,7 +214,7 @@ refuses, it exits non-zero with GitHub's reason and leaves the job `ready`, unto
 `sync` lists the human's note files (`spec-approval.md`, `spec-feedback-*.md`,
 `feedback-*.md`) in `job.json` `notes`, so the board can show them without a directory
 listing. Reads need the loopback Host too: every GET and HEAD (the page, static files
-under `factory/`, `/api/queue`, `/api/info`) answers 403 to a `Host` that isn't
+under `factory/`, `/api/queue`, `/api/info`, the event stream) answers 403 to a `Host` that isn't
 `127.0.0.1` or `localhost`, so a DNS-rebinding page can't read `jobs/*/` files either.
 
 **Every job keeps an event log.** `factory/jobs/<id>/events.jsonl` holds one JSON
@@ -242,10 +242,38 @@ exit code and stdout of every script stay what they were. String values are capp
 500 characters and newlines stay JSON escapes. Comment-derived fields (`who`, `where`,
 `sender`, an agent's `reply`) are stored as data, never executed; the `/factory`
 comment text itself is not logged. The dashboard dialog shows the log as a timeline,
-re-read on its 5 s poll, with every value escaped. `factory/bin/job event <job> <type>
+kept live while the dialog is open (below), with every value escaped. `factory/bin/job event <job> <type>
 [key=value ...]` is a local CLI only (no HTTP route): it validates the type and each
 key (`[a-z_][a-z0-9_]*`, not `at`, `type` or `job`), turns all-digit values into ints,
 and refuses bad input with exit 1 before writing anything.
+
+**The job dialog follows the job live.** Above the timeline it shows "Running now" (the
+agent or gate that has started and not finished, with a ticking timer, else the last
+agent's reply) and the job's flow: intake, spec, spec-review (when `spec_approval` is on
+or the job went through it), build, gate, one step per routed reviewer, approve and
+merge, each done, running, failed, waiting, skipped or not reached (the step of the
+agent or gate running now always shows as running), plus the side exits
+the job took and one loop-back line per earlier round ("round 1: gate failed → round
+2"). One pure function in the page, `deriveFlow(job, events, opts)`, works all of this
+out from `job.json` and the event list, so the page needs no flow API and behaves the
+same as a static file; `tests/test_flow.py` runs it under `node`. When
+`factory/bin/dashboard` serves the page, the open dialog listens to
+`GET /api/jobs/<job>/events`, a `text/event-stream` (Server-Sent Events) route. It sends
+every complete line of the job's `events.jsonl` as `event: event` with `id:` its 1-based
+line number (resumable with `Last-Event-ID` or `?since=N`; bad lines are skipped but
+counted, and a line whose newline hasn't arrived yet waits), and `job.json` as
+`event: job` once at the start and whenever its content changes. It checks both files
+every 0.5 s and sends a `: ping` comment at least every 15 s; a failed write (the client
+left) ends the request. Its protections: the loopback Host check runs first, as on every
+GET; the job in the path goes through `find_job`, so only a job id or task key that
+names an existing job is used and anything else is a 404; both files are read with plain
+reads, never through `jobs.load` or a lock, so `factory/bin/job` on the same job never
+waits and other requests are served by their own threads; every message carries JSON
+that the server parsed and re-serialised on one line, never raw file bytes; and the
+route only reads, there is no write path. When the stream fails, or the page is a
+static file, the dialog polls `jobs/<id>/events.jsonl` and `jobs/<id>/job.json` every
+2 s instead. The board's own 5 s poll is unchanged. `/api/info` also reports
+`spec_approval` from `config.json`.
 
 **Protected paths cover the factory.** The gate fails any branch that modifies the
 checks, the config, the scripts, the roles or the rendered agents. Tests are not

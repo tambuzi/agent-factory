@@ -10,16 +10,22 @@ Listens on 127.0.0.1 only. Every request, reads included, needs a loopback Host 
 Writes also need the `X-Factory: 1` header and a same-origin request, so other web pages
 open in your browser can't post to it. Job actions (POST /api/jobs/<job>/<action>, JSON only) run `factory/bin/job`
 with the same name: approve-spec, feedback, reject, merge-pr.
+
+GET /api/jobs/<job>/events is a Server-Sent Events stream for the job dialog's live flow
+view: every complete line of the job's events.jsonl (`event: event`, `id:` its line number,
+resumable with Last-Event-ID or ?since=N) and job.json whenever it changes (`event: job`).
+It reads both files directly every 0.5 s, takes no lock and sends only re-serialised JSON.
 """
 
 import json
 import re
 import subprocess
 import sys
+import time
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 
@@ -31,6 +37,8 @@ ACTIONS = ("approve-spec", "feedback", "reject", "merge-pr")
 TEXT_ACTIONS = ("feedback", "reject")
 JOB_ID = re.compile(r"[0-9]{3,}-[a-z0-9-]+")
 TASK_KEY = re.compile(r"[a-z]+:[A-Za-z0-9._-]+")
+POLL_SEC = 0.5
+PING_SEC = 15
 
 
 def find_job(ref):
@@ -96,7 +104,10 @@ class Handler(SimpleHTTPRequestHandler):
         elif path == "/api/info":
             return self._json(200, {"sources": sources.enabled(),
                                     "local": "local" in sources.enabled(),
-                                    "runtime": CONFIG.get("runtime", {}).get("default", "claude")})
+                                    "runtime": CONFIG.get("runtime", {}).get("default", "claude"),
+                                    "spec_approval": bool(CONFIG.get("spec_approval", False))})
+        elif path.startswith("/api/jobs/") and path.endswith("/events") and len(path.split("/")) == 5:
+            return self._stream_events(path.split("/")[3])
         elif path.startswith("/api/"):
             return self._json(404, {"error": "no such endpoint"})
         return super().do_GET()
@@ -179,6 +190,74 @@ class Handler(SimpleHTTPRequestHandler):
             err = res.stderr.strip()
             return self._json(409, {"error": err[len("job: "):] if err.startswith("job: ") else err})
         return self._json(200, {"output": res.stdout.strip()})
+
+    def _resume_point(self):
+        """Lines already seen: the Last-Event-ID header, else ?since=N, else 0."""
+        query = parse_qs(urlsplit(self.path).query)
+        for value in (self.headers.get("Last-Event-ID"), (query.get("since") or [None])[0]):
+            if value is not None and value.strip().isdigit():
+                return int(value.strip())
+        return 0
+
+    def _stream_events(self, ref):
+        """Stream the job's events.jsonl lines and job.json changes as Server-Sent Events.
+        Plain file reads, no lock: `factory/bin/job` on the same job must still run."""
+        job_id = find_job(ref)
+        if not job_id:
+            return self._json(404, {"error": "no such job"})
+        folder = JOBS / job_id
+        since = self._resume_point()
+        self.close_connection = True
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        if self.command == "HEAD":
+            return
+        offset, line_no, job_text, last_write = 0, 0, None, time.monotonic()
+        try:
+            while True:
+                out = []
+                try:
+                    text = (folder / "job.json").read_text()
+                except OSError:
+                    text = job_text
+                if text != job_text:
+                    job_text = text
+                    try:
+                        job = json.loads(text)
+                    except ValueError:
+                        job = None
+                    if isinstance(job, dict):
+                        out.append(f"event: job\ndata: {json.dumps(job)}\n\n")
+                try:
+                    with open(folder / "events.jsonl", "rb") as f:
+                        f.seek(offset)
+                        chunk = f.read()
+                except OSError:
+                    chunk = b""
+                end = chunk.rfind(b"\n")  # hold back a line whose newline hasn't arrived yet
+                for raw in chunk[:end].split(b"\n") if end >= 0 else []:
+                    line_no += 1
+                    if line_no <= since:
+                        continue
+                    try:
+                        event = json.loads(raw)
+                    except ValueError:
+                        continue
+                    if isinstance(event, dict):
+                        out.append(f"id: {line_no}\nevent: event\ndata: {json.dumps(event)}\n\n")
+                offset += end + 1
+                if not out and time.monotonic() - last_write >= PING_SEC:
+                    out.append(": ping\n\n")
+                if out:
+                    self.wfile.write("".join(out).encode())
+                    self.wfile.flush()
+                    last_write = time.monotonic()
+                time.sleep(POLL_SEC)
+        except (BrokenPipeError, ConnectionResetError, OSError):
+            return  # the client went away
+
 
 def main(argv):
     if "-h" in argv or "--help" in argv:

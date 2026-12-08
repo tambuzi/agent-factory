@@ -83,6 +83,7 @@ task (gh / jira / local / cmd, labeled or queued)
 | Dashboard job actions and `job merge-pr` | Done |
 | Steering by comment: `/factory approve`, `/factory reject <reason>` or feedback on the task or PR of a waiting job, acted on by `job queue`; trusted senders only (GitHub: write access; Jira: account ids), no replay | Done |
 | Per-job event log, `job event`, dialog timeline, loopback Host on GET | Done |
+| Dashboard flow view and live updates | Done |
 
 ## Next, for the team
 
