@@ -15,6 +15,9 @@ GET /api/jobs/<job>/events is a Server-Sent Events stream for the job dialog's l
 view: every complete line of the job's events.jsonl (`event: event`, `id:` its line number,
 resumable with Last-Event-ID or ?since=N) and job.json whenever it changes (`event: job`).
 It reads both files directly every 0.5 s, takes no lock and sends only re-serialised JSON.
+
+GET /api/info reports the enabled sources, whether the local inbox is on, the default
+runtime, `spec_approval` and `repo`, the project folder's name shown in the page header.
 """
 
 import json
@@ -30,7 +33,7 @@ from urllib.parse import parse_qs, urlsplit
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 
 from factory_core import sources  # noqa: E402
-from factory_core.common import BIN, CONFIG, FACTORY, JOBS, Refused  # noqa: E402
+from factory_core.common import BIN, CONFIG, FACTORY, JOBS, REPO, Refused  # noqa: E402
 
 MAX_BODY = 200_000
 ACTIONS = ("approve-spec", "feedback", "reject", "merge-pr")
@@ -105,7 +108,8 @@ class Handler(SimpleHTTPRequestHandler):
             return self._json(200, {"sources": sources.enabled(),
                                     "local": "local" in sources.enabled(),
                                     "runtime": CONFIG.get("runtime", {}).get("default", "claude"),
-                                    "spec_approval": bool(CONFIG.get("spec_approval", False))})
+                                    "spec_approval": bool(CONFIG.get("spec_approval", False)),
+                                    "repo": REPO.name})
         elif path.startswith("/api/jobs/") and path.endswith("/events") and len(path.split("/")) == 5:
             return self._stream_events(path.split("/")[3])
         elif path.startswith("/api/"):

@@ -273,7 +273,34 @@ that the server parsed and re-serialised on one line, never raw file bytes; and 
 route only reads, there is no write path. When the stream fails, or the page is a
 static file, the dialog polls `jobs/<id>/events.jsonl` and `jobs/<id>/job.json` every
 2 s instead. The board's own 5 s poll is unchanged. `/api/info` also reports
-`spec_approval` from `config.json`.
+`spec_approval` from `config.json` and `repo`, the project folder's name for the header.
+
+**The board shows progress from the same derivation.** On every 5 s poll the page also
+reads each unfinished job's `events.jsonl` (a finished job's log once), so the header can
+count running jobs, today's merges and today's cost, and each card can draw a step bar.
+`stepBar(flow)` sits next to `deriveFlow` in the same pure block and only draws what
+`deriveFlow` returns, so the card and the dialog can't disagree. A job from before the event log
+existed has no `events.jsonl`; `deriveFlow` then works from `job.json` alone: the steps
+before the job's stage are done, the stage itself gets its state, a merged job is all done,
+and reviewers take their verdict from `reviews`. The page is one file with
+no external fonts, scripts or styles; colours, spacing, radii and type sizes are CSS
+variables with a light and a dark palette whose text colours reach WCAG AA (4.5:1) on
+both backgrounds, which `tests/test_dashboard_page.py` checks. Only running things
+animate, and `prefers-reduced-motion` turns that off. At phone width (360 to 390 px) nothing may
+overflow the viewport: cards and chips wrap, the totals form a 2x2 grid and the task rows
+stack as small cards; `tests/test_dashboard_layout.py` checks it in headless Chrome when
+Chrome and node are installed.
+
+**Job files are data on the page too.** The detail view renders the job's markdown files
+(task text, agent output, reviews) with `renderMarkdown(text)`, a small pure function
+between `markdown:begin`/`markdown:end` markers. It HTML-escapes the whole file first
+(`& < > " '`) and only then adds its own tags for headings, lists, quotes, code, tables,
+emphasis and links, so any HTML in the file shows as text. A link becomes an anchor
+(`target="_blank" rel="noopener noreferrer"`) only for `http(s)://`, `#`, `/` or a relative
+URL without a scheme and without whitespace; `javascript:`, `data:` and every other scheme
+stay plain text. It doesn't execute, embed or fetch anything from the file: no raw HTML,
+no images. Task and PR links on cards and in the header are links only when they are
+`http(s)` URLs.
 
 **Protected paths cover the factory.** The gate fails any branch that modifies the
 checks, the config, the scripts, the roles or the rendered agents. Tests are not

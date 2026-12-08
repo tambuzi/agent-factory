@@ -1,6 +1,8 @@
-"""The job dialog's flow view: deriveFlow() from factory/dashboard.html, run under node."""
+"""The job dialog's flow view and the cards' step bars: deriveFlow() and stepBar() from
+factory/dashboard.html, run under node."""
 
 import json
+import re
 import shutil
 import subprocess
 
@@ -9,10 +11,13 @@ import pytest
 from conftest import KIT
 
 BEGIN, END = "// ---- flow:begin", "// ---- flow:end"
+MD_BEGIN, MD_END = "// ---- markdown:begin", "// ---- markdown:end"
 RUN = """
 const input = JSON.parse(require("fs").readFileSync(0, "utf8"));
-process.stdout.write(JSON.stringify(deriveFlow(input.job, input.events, input.opts)));
+const flow = deriveFlow(input.job, input.events, input.opts);
+process.stdout.write(JSON.stringify(input.bar ? {flow, bar: stepBar(flow)} : flow));
 """
+SEGMENT = re.compile(r'<li class="st-([a-z]+)( current)?" data-step="([^"]*)" title="([^"]*)" aria-label="([^"]*)"></li>')
 
 
 def flow_source(html):
@@ -20,15 +25,38 @@ def flow_source(html):
     return html[html.index(BEGIN):html.index(END)]
 
 
-def derive(job, events, spec_approval=False, html=None):
+def derive(job, events, spec_approval=False, html=None, bar=False):
     if shutil.which("node") is None:
         pytest.skip("node isn't installed")
     html = html if html is not None else (KIT / "template" / "factory" / "dashboard.html").read_text()
-    data = json.dumps({"job": job, "events": events, "opts": {"specApproval": spec_approval, "now": 0}})
+    data = json.dumps({"job": job, "events": events, "opts": {"specApproval": spec_approval, "now": 0}, "bar": bar})
     res = subprocess.run(["node", "-e", flow_source(html) + RUN], input=data, capture_output=True, text=True,
                          timeout=30)
     assert res.returncode == 0, res.stderr
     return json.loads(res.stdout)
+
+
+def check_bar(job, events, html=None):
+    """stepBar(deriveFlow(...)): one segment per step, same ids, order and states, one current segment."""
+    out = derive(job, events, html=html, bar=True)
+    flow, bar = out["flow"], out["bar"]
+    assert bar.startswith('<ol class="stepbar">') and bar.endswith("</ol>")
+    segments = SEGMENT.findall(bar)
+    assert len(segments) == bar.count("<li") == len(flow["steps"])
+    assert [seg[2] for seg in segments] == [s["id"] for s in flow["steps"]]
+    assert [seg[0] for seg in segments] == [s["state"] for s in flow["steps"]]
+    assert [seg[3] for seg in segments] == [seg[4] for seg in segments]
+    assert all(seg[3].startswith(s["label"] + ": ") for seg, s in zip(segments, flow["steps"]))
+    current = [i for i, seg in enumerate(segments) if seg[1]]
+    assert len(current) == 1, bar
+    states_ = [s["state"] for s in flow["steps"]]
+    if "running" in states_:
+        assert states_[current[0]] == "running"
+    elif "waiting" in states_ or "failed" in states_:
+        assert current[0] == min(i for i, st in enumerate(states_) if st in ("waiting", "failed"))
+    else:
+        assert current[0] == max(i for i, st in enumerate(states_) if st == "done")
+    return flow, segments
 
 
 def states(flow):
@@ -84,11 +112,23 @@ def started():
     return Log().agent("intake", 0, "DECISION: ACCEPT").stage("intake", "spec", 0).agent("spec-writer", 0)
 
 
+def markdown_source(html):
+    assert html.count(MD_BEGIN) == 1 and html.count(MD_END) == 1
+    return html[html.index(MD_BEGIN):html.index(MD_END)]
+
+
 def test_the_installed_page_has_the_same_flow_code(project):
     installed = (project.root / "factory" / "dashboard.html").read_text()
     kit = (KIT / "template" / "factory" / "dashboard.html").read_text()
     assert flow_source(installed) == flow_source(kit)
     assert "document" not in flow_source(kit) and "fetch(" not in flow_source(kit)
+    assert markdown_source(installed) == markdown_source(kit)
+    assert "document" not in markdown_source(kit) and "fetch(" not in markdown_source(kit)
+    assert "function stepBar(flow)" in flow_source(kit)
+    assert "function renderMarkdown(text)" in markdown_source(kit)
+    # one copy of each: nothing outside the blocks defines them again
+    assert kit.count("function stepBar(") == kit.count("function deriveFlow(") == 1
+    assert kit.count("function renderMarkdown(") == 1
 
 
 def test_a_clean_pass_to_ready(project):
@@ -112,6 +152,8 @@ def test_a_clean_pass_to_ready(project):
     assert flow["round"] == 1 and flow["roundLimit"] == data["round_limit"]
     assert all(s["round"] == 1 for s in flow["steps"] if s["id"] not in ("intake", "spec"))
     assert "round" not in flow["steps"][0]
+    _, segments = check_bar(data, events, html=(project.root / "factory" / "dashboard.html").read_text())
+    assert [seg[2] for seg in segments if seg[1]] == ["merge"]
 
 
 def test_a_gate_failure_loops_back_to_build():
@@ -199,6 +241,30 @@ def test_nothing_ran_yet():
     assert states(flow)["intake"] == "running" and states(flow)["spec"] == "todo"
 
 
+def test_a_job_without_an_event_log_takes_its_steps_from_job_json():
+    """Jobs from before events.jsonl existed: steps before the stage are done, the stage has its state."""
+    merged = job("merged", 1, gate="PASS", reviews={"code": "PASS", "security": "pending"})
+    assert set(states(derive(merged, [])).values()) == {"done"}
+    flow, segments = check_bar(merged, [])
+    assert [seg[2] for seg in segments if seg[1]] == ["merge"]
+
+    review = job("review", 1, gate="PASS", reviews={"code": "CHANGES", "security": "PASS"})
+    assert states(derive(review, [])) == {"intake": "done", "spec": "done", "build": "done", "gate": "done",
+                                          "review:code": "failed", "review:security": "done", "approve": "todo",
+                                          "merge": "todo"}
+    building = states(derive(job("build", 2, gate="FAIL"), []))
+    assert building["spec"] == "done" and building["build"] == "running" and building["gate"] == "todo"
+    ready = states(derive(job("ready", 1, reviews={"code": "PASS", "security": "PASS"}), []))
+    assert ready["merge"] == "waiting" and all(st == "done" for k, st in ready.items() if k != "merge")
+    waiting = states(derive(job("spec-review", 0), [], spec_approval=True))
+    assert waiting["spec"] == "done" and waiting["spec-review"] == "waiting" and waiting["build"] == "todo"
+    escalated = derive(job("needs-human", 3, gate="FAIL"), [])
+    assert states(escalated)["build"] == "done" and states(escalated)["gate"] == "failed"
+    assert states(escalated)["approve"] == "todo"
+    for data in (merged, review, job("build", 2), job("ready", 1), job("needs-human", 3, gate="FAIL")):
+        check_bar(data, [])
+
+
 def test_the_spec_review_step_follows_the_config_and_the_log():
     log = started().stage("spec", "spec-review", 0).add("spec-approved", sender="alice")
     log.stage("spec-review", "build", 1).agent("builder", 1, finish=False)
@@ -214,6 +280,39 @@ def test_the_spec_review_step_follows_the_config_and_the_log():
     plain = started().stage("spec", "build", 1)
     assert "spec-review" not in states(derive(job("build", 1), plain.events))
     assert states(derive(job("build", 1), plain.events, spec_approval=True))["spec-review"] == "skipped"
+
+
+def test_the_step_bar_matches_the_flow_for_recorded_logs():
+    gate_loop = started().round(1, "spec", "FAIL").stage("gate", "build", 2)
+    gate_loop.agent("builder", 2, "STATUS: READY").stage("build", "gate", 2).gate(2)
+    escalation = started().round(1, "spec", "FAIL").round(2, "gate", "FAIL").round(3, "gate", "FAIL")
+    escalation.stage("gate", "needs-human", 3)
+    reviewers = started().round(1, "spec", "PASS").stage("gate", "review", 1)
+    reviewers.agent("reviewer-code", 1, "VERDICT: CHANGES").agent("reviewer-security", 1, finish=False)
+    running = started().stage("spec", "build", 1).agent("builder", 1, finish=False)
+    rejected = Log().agent("intake", 0).stage("intake", "needs-info", 0).stage("needs-info", "rejected", 0)
+    cases = [
+        (job("gate", 2), gate_loop.events, "gate"),
+        (job("needs-human", 3), escalation.events, "gate"),
+        (job("review", 1, reviews={"code": "CHANGES", "security": "pending"}), reviewers.events, "review:security"),
+        (job("build", 1), running.events, "build"),
+        (job("intake", 0, agents=None), [], "intake"),
+        (job("rejected", 0, agents=None), rejected.events, "intake"),
+    ]
+    for data, events, current in cases:
+        _, segments = check_bar(data, events)
+        assert [seg[2] for seg in segments if seg[1]] == [current], (data["stage"], segments)
+
+
+def test_the_step_bar_escapes_its_text():
+    flow = {"steps": [{"id": 'x"><script>', "label": "<b>", "state": "done"}]}
+    if shutil.which("node") is None:
+        pytest.skip("node isn't installed")
+    html = (KIT / "template" / "factory" / "dashboard.html").read_text()
+    res = subprocess.run(["node", "-e", flow_source(html) + "process.stdout.write(stepBar(" + json.dumps(flow) + "))"],
+                         capture_output=True, text=True, timeout=30)
+    assert res.returncode == 0, res.stderr
+    assert "<script" not in res.stdout and "<b>" not in res.stdout and "&lt;b&gt;: done" in res.stdout
 
 
 def test_docs_mention_the_stream():

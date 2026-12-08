@@ -63,7 +63,9 @@ task (gh / jira / local / cmd, labeled or queued)
 - **Web view:** `factory/bin/dashboard` shows the board, the queue across sources and a New task form,
   and acts on waiting jobs from the job dialog: approve spec, feedback, reject, merge PR (`job merge-pr`).
   It listens on 127.0.0.1 only and refuses cross-site posts and non-loopback Host headers, on reads too.
-  The job dialog shows the job's timeline from `events.jsonl`.
+  The header shows running, waiting-on-you, done-today and cost totals; cards carry a step bar and a
+  next-step line. The job detail view shows the live flow, the timeline from `events.jsonl` and the job's
+  files rendered as markdown (escaped first, safe links only), in light and dark themes.
 
 ## Status
 
@@ -84,6 +86,7 @@ task (gh / jira / local / cmd, labeled or queued)
 | Steering by comment: `/factory approve`, `/factory reject <reason>` or feedback on the task or PR of a waiting job, acted on by `job queue`; trusted senders only (GitHub: write access; Jira: account ids), no replay | Done |
 | Per-job event log, `job event`, dialog timeline, loopback Host on GET | Done |
 | Dashboard flow view and live updates | Done |
+| Dashboard redesign: header totals, step bars, readable job detail, light/dark | Done |
 
 ## Next, for the team
 
