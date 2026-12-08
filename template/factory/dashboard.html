@@ -37,7 +37,7 @@
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--ink);
-         font: var(--text-md)/var(--leading) var(--font-sans); overflow-wrap: anywhere; }
+         font: var(--text-md)/var(--leading) var(--font-sans); overflow-wrap: anywhere; word-break: break-word; }
   a { color: var(--accent); }
   code, .src { font-family: var(--font-mono); font-size: var(--text-sm); }
   .muted { color: var(--muted); }
@@ -85,7 +85,7 @@
   .tasks .scroll { overflow-x: auto; margin-top: var(--space-2); }
   .tasks table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
   .tasks td, .tasks th { text-align: left; padding: var(--space-1) var(--space-2); border-top: 1px solid var(--line);
-                         vertical-align: top; overflow-wrap: normal; }
+                         vertical-align: top; }
   .tasks th { border-top: 0; color: var(--muted); font-weight: 500; }
   .tasks .hint { margin: var(--space-2) 0 0; }
   .new, .error { color: var(--accent); } .resume { color: var(--pass); } .wait, .hold { color: var(--waiting); }
@@ -127,7 +127,7 @@
   .next { font-size: var(--text-sm); color: var(--waiting); font-weight: 600; margin-top: var(--space-2); }
   .next::before { content: "→ "; }
   .chips { display: flex; gap: var(--space-1); flex-wrap: wrap; margin-top: var(--space-2); }
-  .chip { background: var(--surface-2); border-radius: var(--radius-pill); padding: 0 var(--space-2);
+  .chip { background: var(--surface-2); border-radius: var(--radius-pill); padding: 0 var(--space-2); max-width: 100%;
           font-size: var(--text-xs); }
 
   /* status colours: one mapping everywhere */
@@ -223,9 +223,22 @@
   .md th { background: var(--surface-2); }
   .md hr { border: 0; border-top: 1px solid var(--line); margin: var(--space-4) 0; }
 
-  /* phones: one column, full-screen dialogs */
+  /* phones: nothing wider than the viewport. One column, a 2x2 grid of totals, task rows stacked
+     as small cards, full-screen dialogs */
   @media (max-width: 640px) {
     .top { padding: var(--space-4) var(--space-3) var(--space-2); }
+    .brand, .totals { flex: 1 1 100%; }
+    .totals { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .tasks { padding: var(--space-3); }
+    .tasks thead { display: none; }
+    .tasks table, .tasks tbody, .tasks tr, .tasks td { display: block; width: 100%; }
+    .tasks tr { border-top: 1px solid var(--line); padding: var(--space-2) 0; }
+    .tasks td { border: 0; padding: 0; display: grid; grid-template-columns: 4.5em minmax(0, 1fr);
+                gap: var(--space-2); }
+    .tasks td:empty { display: none; }
+    .tasks td::before { content: attr(data-label); color: var(--muted); font: var(--text-xs) var(--font-sans); }
+    .tasks td[colspan] { display: block; }
+    .tasks td[colspan]::before { content: none; }
     .panel, main#board, .status-line { padding-left: var(--space-3); padding-right: var(--space-3); }
     dialog, #newtask { width: 100%; height: 100%; max-width: 100%; max-height: 100%; margin: 0; border: 0;
                        border-radius: 0; }
@@ -415,8 +428,8 @@ async function loadTasks() {
     if (!r.ok) throw new Error((await r.json()).error || r.status);
     const rows = (await r.json()).rows;
     document.getElementById("taskrows").innerHTML = rows.map(t =>
-      `<tr><td class="${esc(t.action)}">${esc(t.action)}</td><td class="src">${esc(t.task)}</td>
-       <td>${esc(t.job)}</td><td>${esc(t.stage)}</td><td>${esc(t.note)}</td></tr>`).join("")
+      `<tr><td data-label="action" class="${esc(t.action)}">${esc(t.action)}</td><td data-label="task" class="src">${esc(t.task)}</td>
+       <td data-label="job">${esc(t.job)}</td><td data-label="stage">${esc(t.stage)}</td><td data-label="note">${esc(t.note)}</td></tr>`).join("")
       || '<tr><td colspan="5" class="muted">No tasks are queued in any source.</td></tr>';
     document.getElementById("tasksum").textContent =
       `Tasks across sources · ${rows.filter(t => t.action === "new").length} new · ${rows.filter(t => t.action === "wait").length} waiting on you`;
@@ -563,10 +576,13 @@ function deriveFlow(job, events, opts) {
   const POS = {intake: 0, spec: 1, "spec-review": 2, build: 3, gate: 4, review: 5, approve: 6, merging: 7, ready: 7, merged: 7};
   const isExit = st => Object.prototype.hasOwnProperty.call(EXITS, st);
   const exit = isExit(job.stage);
+  // a job from before the event log has none: its steps come from job.json alone
+  const noLog = list.length === 0;
+  const reviews = job.reviews || {};
   // where the job is: its stage, or for an exit the step it left to take it
   let at = job.stage;
   if (exit) {
-    at = "intake";
+    at = !noLog || !(Number(job.round) > 0) ? "intake" : Object.keys(reviews).length ? "review" : "gate";
     let target = job.stage;
     for (let i = stages.length - 1; i >= 0; i--) {
       if (stages[i].to !== target) continue;
@@ -582,7 +598,7 @@ function deriveFlow(job, events, opts) {
     const entered = [stage, ...(also || [])].some(st => (scoped ? roundEntered : jobEntered).has(st));
     const pos = POS[stage];
     if (pos > curPos) return "todo";
-    if (pos < curPos || exit) return entered ? "done" : "skipped";
+    if (pos < curPos || exit) return entered || noLog ? "done" : "skipped";
     if (job.stage === "spec-review" || job.stage === "ready") return "waiting";
     if (job.stage === "merged") return "done";
     return "running";
@@ -612,13 +628,13 @@ function deriveFlow(job, events, opts) {
   if (opts.specApproval || stages.some(e => e.from === "spec-review" || e.to === "spec-review"))
     step("spec-review", "Spec review", base("spec-review", false));
   step("build", "Build", base("build", true), true);
-  const gateFailed = list.some(e => e.type === "gate-result" && !e.merge && inRound(e) && e.verdict === "FAIL");
+  const gateFailed = noLog ? job.gate === "FAIL" && at === "gate"
+    : list.some(e => e.type === "gate-result" && !e.merge && inRound(e) && e.verdict === "FAIL");
   step("gate", "Gate", gateFailed ? "failed" : base("gate", true), true, job.gate);
-  const reviews = job.reviews || {};
   for (const name of Object.keys((job.agents || {}).reviewers || {})) {
     const key = `reviewer-${name}\n${round}`;
     let state = base("review", true);
-    if (finished.has(key)) state = "done";
+    if (finished.has(key) || (noLog && (reviews[name] === "PASS" || reviews[name] === "APPROVE"))) state = "done";
     if (reviews[name] === "CHANGES" || reviews[name] === "ESCALATE") state = "failed";
     if (Object.prototype.hasOwnProperty.call(openAgents, key)) state = "running";
     step(`review:${name}`, `review: ${name}`, state, true, reviews[name]);
