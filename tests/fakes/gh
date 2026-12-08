@@ -93,6 +93,10 @@ def main(a):
         s["prs"][a[2]]["isDraft"] = False
     elif a[:2] == ["pr", "merge"]:
         p = s["prs"][a[2]]
+        if isinstance(p.get("merge_error"), str):
+            print(p["merge_error"], file=sys.stderr)
+            save(s)
+            sys.exit(1)
         p["state"] = "MERGED"
         for word in (p.get("body") or "").split():
             if word.startswith("#") and word[1:].isdigit() and word[1:] in s["issues"]:

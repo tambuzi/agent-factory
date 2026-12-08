@@ -5,23 +5,52 @@ form to send the factory a new task (it lands in the local inbox).
 Usage:
   dashboard [--port 8765]        then open http://127.0.0.1:8765/
 
-Listens on 127.0.0.1 only. Writes need the `X-Factory: 1` header and a same-origin
-request, so other web pages open in your browser can't post tasks to it.
+Listens on 127.0.0.1 only. Writes need the `X-Factory: 1` header, a same-origin
+request and a loopback Host header, so other web pages open in your browser can't post
+to it. Job actions (POST /api/jobs/<job>/<action>, JSON only) run `factory/bin/job`
+with the same name: approve-spec, feedback, reject, merge-pr.
 """
 
 import json
+import re
 import subprocess
 import sys
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 
 from factory_core import sources  # noqa: E402
-from factory_core.common import BIN, CONFIG, FACTORY, Refused  # noqa: E402
+from factory_core.common import BIN, CONFIG, FACTORY, JOBS, Refused  # noqa: E402
 
 MAX_BODY = 200_000
+ACTIONS = ("approve-spec", "feedback", "reject", "merge-pr")
+TEXT_ACTIONS = ("feedback", "reject")
+JOB_ID = re.compile(r"[0-9]{3,}-[a-z0-9-]+")
+TASK_KEY = re.compile(r"[a-z]+:[A-Za-z0-9._-]+")
+
+
+def find_job(ref):
+    """The job id for a job id or task key, or None. Reads job.json files without locking
+    them: the `job` subprocess that acts needs the lock."""
+    if JOB_ID.fullmatch(ref):
+        return ref if (JOBS / ref / "job.json").is_file() else None
+    if not TASK_KEY.fullmatch(ref):
+        return None
+    try:
+        key = sources.normalize(ref)
+    except Refused:
+        return None
+    for path in sorted(JOBS.glob("*/job.json")) if JOBS.exists() else []:
+        try:
+            job = json.loads(path.read_text())
+        except (OSError, ValueError):
+            continue
+        if job.get("issue") == key:
+            return job["id"]
+    return None
 
 
 class Handler(SimpleHTTPRequestHandler):
@@ -61,11 +90,26 @@ class Handler(SimpleHTTPRequestHandler):
         origin = self.headers.get("Origin")
         return self.headers.get("X-Factory") == "1" and (origin is None or origin.split("://", 1)[-1] == host)
 
+    def _loopback_host(self):
+        try:
+            return urlsplit("//" + self.headers.get("Host", "")).hostname in ("127.0.0.1", "localhost")
+        except ValueError:
+            return False
+
     def do_POST(self):
-        if self.path != "/api/tasks":
-            return self._json(404, {"error": "no such endpoint"})
+        path = self.path.split("?", 1)[0]
+        if path == "/api/tasks":
+            return self._post_task()
+        parts = path.split("/")
+        if len(parts) == 5 and parts[:3] == ["", "api", "jobs"] and parts[4] in ACTIONS:
+            return self._post_job_action(parts[3], parts[4])
+        return self._json(404, {"error": "no such endpoint"})
+
+    def _post_task(self):
         if not self._same_origin():
             return self._json(403, {"error": "cross-origin or missing X-Factory header"})
+        if not self._loopback_host():
+            return self._json(403, {"error": "the Host header isn't 127.0.0.1 or localhost"})
         if "local" not in sources.enabled():
             return self._json(409, {"error": "the local source is disabled in config.json"})
         length = int(self.headers.get("Content-Length") or 0)
@@ -84,6 +128,41 @@ class Handler(SimpleHTTPRequestHandler):
             return self._json(400, {"error": str(e)})
         return self._json(201, {"task": f"local:{ref}"})
 
+    def _post_job_action(self, ref, action):
+        """Run `factory/bin/job <action> <job>`; the script decides whether the stage allows it."""
+        if not self._same_origin():
+            return self._json(403, {"error": "cross-origin or missing X-Factory header"})
+        if not self._loopback_host():
+            return self._json(403, {"error": "the Host header isn't 127.0.0.1 or localhost"})
+        ctype = (self.headers.get("Content-Type") or "").split(";", 1)[0].strip().lower()
+        if ctype != "application/json":
+            return self._json(415, {"error": "send Content-Type: application/json"})
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            length = 0
+        if length <= 0 or length > MAX_BODY:
+            return self._json(413, {"error": "empty or too large"})
+        try:
+            data = json.loads(self.rfile.read(length))
+        except ValueError:
+            data = None
+        if not isinstance(data, dict):
+            return self._json(400, {"error": "expected a JSON object"})
+        job_id = find_job(ref)
+        if not job_id:
+            return self._json(404, {"error": "no such job"})
+        text = None
+        if action in TEXT_ACTIONS:
+            text = data.get("text")
+            if not isinstance(text, str) or not text.strip():
+                return self._json(400, {"error": "text is required"})
+        res = subprocess.run([str(BIN / "job"), action, job_id], input=text or "",
+                             capture_output=True, text=True)
+        if res.returncode != 0:
+            err = res.stderr.strip()
+            return self._json(409, {"error": err[len("job: "):] if err.startswith("job: ") else err})
+        return self._json(200, {"output": res.stdout.strip()})
 
 def main(argv):
     if "-h" in argv or "--help" in argv:

@@ -136,7 +136,8 @@ queued task (GitHub issues and Jira tickets labeled `factory`, `factory/inbox/`)
 approve → learn, one PR per issue. State is in `factory/jobs/` (gitignored);
 `factory/bin/job` is its only writer. Checks: `factory/checks.sh` plus qa-review.
 Agents: edit `factory/roles/`, then `factory/bin/render`. Web view and new tasks:
-`factory/bin/dashboard`, then http://127.0.0.1:8765/.
+`factory/bin/dashboard`, then http://127.0.0.1:8765/. Its job dialog approves a spec,
+sends feedback, rejects a waiting job and merges a ready job's PR (`job merge-pr`).
 
 Each job works in its own git worktree at `.worktrees/<job-id>` (gitignored). Tools
 run from the repo root that don't read `.gitignore` must exclude `.worktrees/`.
