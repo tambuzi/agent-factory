@@ -241,6 +241,30 @@ def test_nothing_ran_yet():
     assert states(flow)["intake"] == "running" and states(flow)["spec"] == "todo"
 
 
+def test_a_job_without_an_event_log_takes_its_steps_from_job_json():
+    """Jobs from before events.jsonl existed: steps before the stage are done, the stage has its state."""
+    merged = job("merged", 1, gate="PASS", reviews={"code": "PASS", "security": "pending"})
+    assert set(states(derive(merged, [])).values()) == {"done"}
+    flow, segments = check_bar(merged, [])
+    assert [seg[2] for seg in segments if seg[1]] == ["merge"]
+
+    review = job("review", 1, gate="PASS", reviews={"code": "CHANGES", "security": "PASS"})
+    assert states(derive(review, [])) == {"intake": "done", "spec": "done", "build": "done", "gate": "done",
+                                          "review:code": "failed", "review:security": "done", "approve": "todo",
+                                          "merge": "todo"}
+    building = states(derive(job("build", 2, gate="FAIL"), []))
+    assert building["spec"] == "done" and building["build"] == "running" and building["gate"] == "todo"
+    ready = states(derive(job("ready", 1, reviews={"code": "PASS", "security": "PASS"}), []))
+    assert ready["merge"] == "waiting" and all(st == "done" for k, st in ready.items() if k != "merge")
+    waiting = states(derive(job("spec-review", 0), [], spec_approval=True))
+    assert waiting["spec"] == "done" and waiting["spec-review"] == "waiting" and waiting["build"] == "todo"
+    escalated = derive(job("needs-human", 3, gate="FAIL"), [])
+    assert states(escalated)["build"] == "done" and states(escalated)["gate"] == "failed"
+    assert states(escalated)["approve"] == "todo"
+    for data in (merged, review, job("build", 2), job("ready", 1), job("needs-human", 3, gate="FAIL")):
+        check_bar(data, [])
+
+
 def test_the_spec_review_step_follows_the_config_and_the_log():
     log = started().stage("spec", "spec-review", 0).add("spec-approved", sender="alice")
     log.stage("spec-review", "build", 1).agent("builder", 1, finish=False)
