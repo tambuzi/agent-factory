@@ -128,7 +128,8 @@ elif role == "courier":
     for op in brief["ops"]:
         t = jira[op["key"]]
         if op["op"] == "comment":
-            t["comments"].append({"author": "factory-bot", "body": op["body"], "created": "2026-01-01T00:00:00Z"})
+            t["comments"].append({"author": "factory-bot", "author_id": "acc-factory-bot", "body": op["body"],
+                                  "created": "2026-01-01T00:00:00Z"})
         elif op["op"] == "labels":
             t["labels"] = [l for l in t["labels"] if l not in op["remove"]] + op["add"]
         elif op["op"] == "transition":
@@ -138,7 +139,7 @@ elif role == "courier":
     ready = [k for k, t in jira.items() if "factory" in t["labels"] and t.get("status") != "Done"]
     keys = sorted(set(ready) | set(brief["watch"]))
     tickets = [{"key": k, "title": jira[k]["title"], "body": jira[k]["body"], "author": jira[k]["author"],
-                "url": f"https://jira.test/browse/{k}",
+                "author_id": jira[k]["author_id"], "url": f"https://jira.test/browse/{k}",
                 "status_category": "done" if jira[k].get("status") == "Done" else "new",
                 "labels": jira[k]["labels"], "comments": jira[k]["comments"]} for k in keys]
     subprocess.run([f"{main}/factory/bin/sources", "import", src, "-"], check=True, capture_output=True,
