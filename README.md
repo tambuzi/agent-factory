@@ -64,7 +64,7 @@ agent-factory install ~/code/my-project --jira https://yourco.atlassian.net   # 
 | Headless, Claude | `factory/bin/run --runtime claude` | `claude -p --agent <role>` |
 | Headless, Kiro | `factory/bin/run --runtime kiro` | `kiro-cli chat --no-interactive --agent factory-<role>` |
 | Kiro IDE chat | `#factory run the factory` | the steering file runs the headless driver |
-| Web view | `factory/bin/dashboard` | board + queue of every source + **New task** form + job actions (approve spec, feedback, reject, merge PR via `job merge-pr`) + a per-job timeline from `events.jsonl` and a live flow view (steps, rounds, what's running now, streamed over SSE) at http://127.0.0.1:8765/ |
+| Web view | `factory/bin/dashboard` | board with header totals (running, waiting on you, done today, cost today / total) and cards with a step bar, the running agent's timer and a next-step line for jobs waiting on you + queue of every source + **New task** form + job actions (approve spec, feedback, reject, merge PR via `job merge-pr`) + a job detail view with a per-job timeline from `events.jsonl`, a live flow view (steps, rounds, what's running now, streamed over SSE) and the job files rendered as readable markdown; light and dark themes, at http://127.0.0.1:8765/ |
 
 All of them use the same scripts and the same files in `factory/jobs/`, so any one can
 resume a job another started. Mix runtimes per role in `config.json`:
@@ -155,7 +155,9 @@ template/                         copied into a project
   factory/lib/factory_core/sources/   github, jira (mcp | rest), local inbox, command
   factory/bin/render | doctor
   factory/lib/factory_core/       shared code (stdlib only, Python 3.9+)
-  factory/dashboard.html          the board, the queue, the New task form
+  factory/dashboard.html          the board (header totals, step bars on cards, next-step line), the queue,
+                                  the New task form, the job detail view (live flow view, readable job files);
+                                  light/dark, one self-contained file
   .claude/skills/factory/SKILL.md the Claude Code orchestrator
   .kiro/steering/factory.md       the Kiro entry point (#factory)
 tests/                            fake gh, fake agent runtime, real git: the whole pipeline
