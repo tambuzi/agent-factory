@@ -56,9 +56,15 @@
   .btn { border: 1px solid var(--info); background: none; color: var(--info); border-radius: 8px; padding: 5px 12px;
          font: inherit; cursor: pointer; }
   form.newtask { display: grid; gap: 10px; padding: 16px; }
-  form.newtask input, form.newtask textarea { width: 100%; font: inherit; color: var(--ink); background: var(--bg);
-         border: 1px solid var(--line); border-radius: 8px; padding: 8px; }
+  form.newtask input, form.newtask textarea, .actions textarea { width: 100%; font: inherit; color: var(--ink);
+         background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px; }
   form.newtask textarea { min-height: 180px; font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .actions { display: grid; gap: 8px; padding: 10px 16px; border-bottom: 1px solid var(--line); }
+  .actions[hidden] { display: none; }
+  .actions textarea { min-height: 70px; font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .actions .btns { display: flex; gap: 8px; flex-wrap: wrap; }
+  .actions-msg { margin: 0; padding: 10px 16px; border-bottom: 1px solid var(--line); white-space: pre-wrap; }
+  .btn:disabled { opacity: .5; cursor: default; }
   .row { display: flex; gap: 8px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
   details summary { cursor: pointer; font-weight: 600; }
 </style>
@@ -92,6 +98,11 @@
 <main id="board"></main>
 <dialog id="dlg">
   <div class="dlg-head"><strong id="dlg-title"></strong><button class="close" aria-label="Close" onclick="dlg.close()">×</button></div>
+  <div class="actions" id="dlg-actions" hidden>
+    <textarea id="dlg-text" placeholder="Feedback for the factory, or the reason for rejecting"></textarea>
+    <span class="btns" id="dlg-btns"></span>
+  </div>
+  <p class="actions-msg" id="dlg-msg" hidden></p>
   <div class="files" id="dlg-files"></div>
   <pre id="dlg-body"></pre>
 </dialog>
@@ -118,7 +129,7 @@ function filesFor(job) {
     reviewers.forEach(r => f.push(`round-${n}/review-${r}.md`));
     f.push(`round-${n}/merge-checks.md`);
   }
-  return f;
+  return f.concat(job.notes || []);
 }
 
 function card(job) {
@@ -204,12 +215,74 @@ async function submitTask(ev) {
 }
 initApi();
 
+// ---- job actions: each button runs factory/bin/job <action> through the dashboard ----
+// [label, action, needs text, asks for confirmation]
+const ACTIONS = {
+  "spec-review": [["Approve spec", "approve-spec", false, false], ["Request changes", "feedback", true, false],
+                  ["Reject", "reject", true, true]],
+  "needs-human": [["Send feedback", "feedback", true, false], ["Reject", "reject", true, true]],
+  "ready": [["Merge PR", "merge-pr", false, true], ["Send feedback", "feedback", true, false],
+            ["Reject", "reject", true, true]],
+};
+let SHOWN = null, BUSY = false;
+function renderActions(job) {
+  const box = document.getElementById("dlg-actions"), btns = document.getElementById("dlg-btns");
+  if (SHOWN !== job.id) {
+    document.getElementById("dlg-text").value = "";
+    say("");
+    SHOWN = job.id;
+  }
+  const list = API ? ACTIONS[job.stage] || [] : [];
+  box.hidden = !list.length;
+  btns.innerHTML = list.map(([label, action], i) =>
+    `<button class="btn" type="button" data-i="${i}"${BUSY ? " disabled" : ""}>${esc(label)}</button>`).join("");
+  btns.onclick = e => { const b = e.target.closest("button"); if (b) act(job, list[Number(b.dataset.i)]); };
+  document.getElementById("dlg-text").hidden = !list.some(a => a[2]);
+}
+function say(text) {
+  const msg = document.getElementById("dlg-msg");
+  msg.textContent = text;
+  msg.hidden = !text;
+}
+async function act(job, [label, action, needsText, ask]) {
+  if (BUSY) return;
+  const area = document.getElementById("dlg-text");
+  const text = area.value;
+  if (needsText && !text.trim()) {
+    say(`${label}: write the ${action === "reject" ? "reason" : "feedback"} first.`);
+    return;
+  }
+  const what = job.pr ? `${job.id} (PR #${job.pr})` : job.id;
+  if (ask && !confirm(action === "merge-pr" ? `Merge PR #${job.pr} of ${job.id}?` : `Reject ${what}?${job.pr ? " This closes the PR." : ""}`)) return;
+  BUSY = true;
+  renderActions(job);
+  say(`${label}…`);
+  try {
+    const r = await fetch(`api/jobs/${encodeURIComponent(job.id)}/${action}`, {method: "POST",
+      headers: {"Content-Type": "application/json", "X-Factory": "1"},
+      body: JSON.stringify(needsText ? {text} : {})});
+    const data = await r.json().catch(() => ({}));
+    say(r.ok ? (data.output || "Done.") : `${label} refused: ${data.error || r.status}`);
+    if (r.ok) area.value = "";
+  } catch (e) {
+    say(`${label} failed: ${e.message}`);
+  }
+  BUSY = false;
+  await load();
+  loadTasks();
+  if (dlg.open && SHOWN === job.id && JOBS[job.id]) show(job.id, CURRENT_FILE);
+}
+
 const dlg = document.getElementById("dlg");
+dlg.addEventListener("close", () => { SHOWN = null; });
+let CURRENT_FILE = "issue.md";
 async function show(id, file) {
   const job = JOBS[id];
   document.getElementById("dlg-title").textContent = `${job.id} · ${job.stage}`;
+  renderActions(job);
   const files = filesFor(job);
   file = file || "issue.md";
+  CURRENT_FILE = file;
   const box = document.getElementById("dlg-files");
   box.innerHTML = files.map(f => `<button data-f="${esc(f)}" aria-pressed="${f === file}">${esc(f)}</button>`).join("");
   box.onclick = e => { if (e.target.dataset.f) show(id, e.target.dataset.f); };
