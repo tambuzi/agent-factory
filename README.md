@@ -64,7 +64,7 @@ agent-factory install ~/code/my-project --jira https://yourco.atlassian.net   # 
 | Headless, Claude | `factory/bin/run --runtime claude` | `claude -p --agent <role>` |
 | Headless, Kiro | `factory/bin/run --runtime kiro` | `kiro-cli chat --no-interactive --agent factory-<role>` |
 | Kiro IDE chat | `#factory run the factory` | the steering file runs the headless driver |
-| Web view | `factory/bin/dashboard` | board + queue of every source + **New task** form + job actions (approve spec, feedback, reject, merge PR via `job merge-pr`) + a per-job timeline from `events.jsonl` at http://127.0.0.1:8765/ |
+| Web view | `factory/bin/dashboard` | board + queue of every source + **New task** form + job actions (approve spec, feedback, reject, merge PR via `job merge-pr`) + a per-job timeline from `events.jsonl` and a live flow view (steps, rounds, what's running now, streamed over SSE) at http://127.0.0.1:8765/ |
 
 All of them use the same scripts and the same files in `factory/jobs/`, so any one can
 resume a job another started. Mix runtimes per role in `config.json`:
@@ -112,7 +112,7 @@ factory/bin/run [--runtime claude|kiro] [--task KEY] [--poll S]
 factory/bin/job queue | summary | show <job> | submit | answer <task> | feedback <task> | reject <task>
 factory/bin/job merge-pr <task>        merge a ready job's PR now (merge_method) and mark it merged
 factory/bin/sources status | sync       task sources; sync runs the Jira courier when needed
-factory/bin/dashboard                  web view: queue, New task form, job actions (approve, feedback, reject, merge-pr)
+factory/bin/dashboard                  web view: queue, New task form, job actions (approve, feedback, reject, merge-pr), live flow view
 factory/bin/doctor                     tools, runtimes, integrations, rendered agents
 factory/bin/render [--check]           roles → .claude/agents + .kiro/agents
 ```

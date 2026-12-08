@@ -263,7 +263,9 @@ feature, ask.
 - **The web view**: `factory/bin/dashboard` serves the board, the queue of every source
   and a form that adds tasks to the inbox, at http://127.0.0.1:8765/. The job dialog
   also has the human actions above (approve spec, feedback, reject, `job merge-pr`); each
-  runs the same `factory/bin/job` command. After one, continue the job as above.
+  runs the same `factory/bin/job` command. After one, continue the job as above. The
+  dialog also shows the job's flow (steps, rounds, what's running now) and updates live
+  from `GET /api/jobs/<job>/events` (polling every 2 s when opened as a static file).
 - **Health**: `factory/bin/doctor`.
 
 ## Guardrails
