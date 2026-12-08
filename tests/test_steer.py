@@ -18,6 +18,18 @@ def comment(project, where, n, login, body, at=None, assoc=None):
     return c
 
 
+def permit(project, login, permission):
+    """Give login a repo permission in the fake gh (admin, maintain, write, read, none)."""
+    s = project.gh_state()
+    s.setdefault("permissions", {})[login] = permission
+    project.state.write_text(json.dumps(s))
+
+
+def permission_calls(project, login):
+    return [c for c in project.gh_state()["calls"]
+            if c[:2] == ["api", f"repos/{{owner}}/{{repo}}/collaborators/{login}/permission"]]
+
+
 def marked(project, n=1):
     return [c["body"] for c in project.gh_state()["issues"][str(n)]["comments"] if c["body"].startswith(MARKER)]
 
@@ -73,12 +85,13 @@ def test_feedback_on_the_issue_goes_back_to_the_spec_writer(project):
     assert any("feedback from @alice sent back to the spec writer" in b for b in marked(project))
 
 
-def test_collaborator_feedback_on_the_pr_starts_a_round(project):
+def test_writer_feedback_on_the_pr_starts_a_round(project):
     job = ready_job(project)
     pr = job["pr"]
     # the factory's own PR comment is marked
     assert all(c["body"].startswith(MARKER) for c in project.gh_state()["prs"][str(pr)]["comments"])
-    comment(project, "pr", pr, "bob", "/factory Use tabs.", assoc="COLLABORATOR")
+    permit(project, "bob", "write")
+    comment(project, "pr", pr, "bob", "/factory Use tabs.")
     rows = queue(project)
     assert ["resume", "gh:1", job["id"], "build"] == rows[0][:4]
     j = project.job(job["id"])
@@ -88,9 +101,10 @@ def test_collaborator_feedback_on_the_pr_starts_a_round(project):
     assert any("feedback from @bob, starting round 2" in b for b in marked(project))
 
 
-def test_collaborator_reject_on_the_issue_closes_the_pr(project):
+def test_maintainer_reject_on_the_issue_closes_the_pr(project):
     job = ready_job(project)
-    comment(project, "issue", 1, "dave", "/factory reject Not needed.", assoc="COLLABORATOR")
+    permit(project, "dave", "maintain")
+    comment(project, "issue", 1, "dave", "/factory reject Not needed.")
     rows = queue(project)
     assert any(r[:4] == ["skip", "gh:1", job["id"], "rejected"] for r in rows)
     assert project.job(job["id"])["stage"] == "rejected"
@@ -123,10 +137,17 @@ def test_commands_that_dont_fit_are_answered_once(project):
 
 def test_untrusted_commenters_get_one_notice(project):
     job_id = spec_review_job(project)
-    comment(project, "issue", 1, "mallory", "/factory approve", assoc="NONE")
+    # authorAssociation counts for nothing: only write access does, asked once per login per pass
+    permit(project, "mallory", "read")
+    comment(project, "issue", 1, "mallory", "/factory approve", assoc="COLLABORATOR")
+    comment(project, "issue", 1, "mallory", "/factory Use tabs.", assoc="MEMBER")
     queue(project)
-    comment(project, "issue", 1, "mallory", "/factory approve", assoc="NONE")
+    assert len(permission_calls(project, "mallory")) == 1
+    comment(project, "issue", 1, "mallory", "/factory approve", assoc="OWNER")
     queue(project)
+    queue(project)
+    assert len(permission_calls(project, "mallory")) == 2, "handled comments aren't asked about again"
+    assert not permission_calls(project, "alice"), "the issue author needs no permission check"
     assert project.job(job_id)["stage"] == "spec-review"
     assert not (job_folder(project, job_id) / "spec-approval.md").exists()
     assert len([b for b in marked(project) if "are ignored" in b]) == 1
@@ -161,11 +182,12 @@ def test_a_handled_comment_never_replays(project):
     assert fp in project.job(job["id"])["steer"]["handled"]
 
 
-def test_intake_trust_is_unchanged_for_collaborators(project):
+def test_intake_trust_is_unchanged_for_writers(project):
     project.scene(intake="NEEDS-INFO")
     project.add_issue(1)
     project.bin("run", "--issue", "1")
     job_id = project.jobs()[0]
+    permit(project, "carol", "write")
     comment(project, "issue", 1, "carol", "Make it red.", at="2026-01-02T00:00:00Z", assoc="COLLABORATOR")
     assert any(r[:4] == ["wait", "gh:1", job_id, "needs-info"] for r in queue(project))
     comment(project, "issue", 1, "alice", "Blue.", at="2026-01-02T00:00:01Z")

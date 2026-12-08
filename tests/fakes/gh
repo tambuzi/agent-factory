@@ -38,6 +38,9 @@ def main(a):
     s.setdefault("calls", []).append(a)
     if a[:2] == ["api", "user"]:
         print(s.get("operator", "operator"))
+    elif a[0] == "api" and a[1].startswith("repos/{owner}/{repo}/collaborators/") and a[1].endswith("/permission"):
+        login = a[1].split("/")[4]
+        out({"permission": s.get("permissions", {}).get(login, "read")})
     elif a[:2] == ["auth", "status"]:
         print("Logged in")
     elif a[:2] == ["label", "create"]:

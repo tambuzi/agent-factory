@@ -19,8 +19,6 @@ class TaskData:
     def __init__(self, key: str, title: str, body: str, author: str, url: str, open: bool,
                  queued: bool, comments: List[dict]):
         # comments: [{"who": str, "body": str, "at": str, "factory": bool, "trusted": bool}]
-        # GitHub comments also carry "association" (authorAssociation), which only widens
-        # who may steer a job with /factory commands; `trusted` alone decides intake replies.
         self.key, self.title, self.body, self.author, self.url = key, title, body, author, url
         self.open, self.queued, self.comments = open, queued, comments
 

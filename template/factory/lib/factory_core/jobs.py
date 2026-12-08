@@ -561,7 +561,6 @@ def create(key: str) -> str:
 # ---- Steering by comment -----------------------------------------------------
 
 STEERABLE = ("spec-review", "needs-human", "ready")
-TRUSTED_ASSOCIATIONS = {"OWNER", "MEMBER", "COLLABORATOR"}
 _TIME = re.compile(r"(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}(?::\d{2})?)(?:\.(\d+))?\s*(Z|[+-]\d{2}:?\d{2})?", re.I)
 
 
@@ -603,7 +602,9 @@ def steer_commands(job: dict) -> List[dict]:
     """New `/factory` comments on the job's task and PR, oldest first.
 
     Skips the factory's own comments, comments from before the job started waiting and
-    comments already handled. Each item says whether its author may steer the job.
+    comments already handled. Each item says whether its author may steer the job: the
+    source's `trusted` flag, or on GitHub (the issue and the PR) the operator, the issue's
+    author, or anyone with write access to the repo, asked only for comments that remain.
     """
     since = parse_time(job.get("ended"))
     if since is None:
@@ -611,22 +612,22 @@ def steer_commands(job: dict) -> List[dict]:
     handled = set((job.get("steer") or {}).get("handled") or [])
     s, ref = task(job)
     data = s.fetch(ref)
-    found = [("task", c["who"], c["at"], c["body"],
-              bool(c["trusted"]) or c.get("association") in TRUSTED_ASSOCIATIONS)
+    on_gh = job["issue"].startswith("gh:")
+    found = [("task", c["who"], c["at"], c["body"], bool(c["trusted"]),
+              c["who"][1:] if on_gh and c["who"].startswith("@") else None)
              for c in data.comments if not c["factory"]]
     if job["pr"]:
         allowed = {sources.get("gh").operator()}
-        if job["issue"].startswith("gh:"):
+        if on_gh:
             allowed.add(data.author.lstrip("@"))
         for c in gh_json("pr", "view", str(job["pr"]), "--json", "comments").get("comments") or []:
             body = c.get("body") or ""
             if body.startswith(MARKER):
                 continue
             login = (c.get("author") or {}).get("login") or "?"
-            found.append(("pr", f"@{login}", c.get("createdAt") or "", body,
-                          login in allowed or c.get("authorAssociation") in TRUSTED_ASSOCIATIONS))
+            found.append(("pr", f"@{login}", c.get("createdAt") or "", body, login in allowed, login))
     out = []
-    for where, author, at, body, trusted in found:
+    for where, author, at, body, trusted, login in found:
         arg = command_arg(body)
         when = parse_time(at)
         if arg is None or when is None or when < since:
@@ -634,6 +635,8 @@ def steer_commands(job: dict) -> List[dict]:
         fp = hashlib.sha256(json.dumps([where, author, at, body]).encode()).hexdigest()
         if fp in handled:
             continue
+        if not trusted and login:
+            trusted = sources.get("gh").can_write(login)
         place = f"PR #{job['pr']}" if where == "pr" else job["issue"]
         out.append({"fingerprint": fp, "who": author, "where": place, "time": when, "arg": arg, "trusted": trusted})
     return sorted(out, key=lambda c: c["time"])
@@ -660,7 +663,7 @@ def steer(job: dict, can_start: bool) -> str:
             if not st["untrusted_noted"]:
                 tell(job, "### Factory: `/factory` command ignored\n\n`/factory` commands from people who "
                           "can't steer this job are ignored. The task's author, the person running the "
-                          "factory and, on GitHub, the repository's owners, members and collaborators can.")
+                          "factory and, on GitHub, anyone with write access to the repository can.")
                 st["untrusted_noted"] = True
             continue
         kind, text = command_kind(c["arg"])
