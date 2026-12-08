@@ -1,7 +1,9 @@
 """Acting on jobs from the dashboard (POST /api/jobs/<job>/<action>) and `job merge-pr`."""
 
 import contextlib
+import http.client
 import json
+import os
 import socket
 import subprocess
 import time
@@ -197,6 +199,8 @@ def get(url, host=None, method="GET"):
     req = urllib.request.Request(url, method=method, headers={"Host": host} if host else {})
     try:
         with urllib.request.urlopen(req) as r:
+            if r.headers.get_content_type() == "text/event-stream":
+                return r.status, b""  # a stream never ends: the status is enough here
             return r.status, r.read()
     except urllib.error.HTTPError as e:
         return e.code, e.read()
@@ -210,7 +214,8 @@ def logged_job(project):
 
 
 def read_paths(job_id):
-    return ["/", "/dashboard.html", "/jobs/index.json", f"/jobs/{job_id}/events.jsonl", "/api/queue", "/api/info"]
+    return ["/", "/dashboard.html", "/jobs/index.json", f"/jobs/{job_id}/events.jsonl", "/api/queue", "/api/info",
+            f"/api/jobs/{job_id}/events"]
 
 
 def test_dashboard_reads_refuse_a_foreign_host(project):
@@ -259,6 +264,9 @@ def test_the_page_still_works_as_a_static_file(project):
         assert code == 200
         html = page.decode()
         assert "events.jsonl" in html and "Timeline" in html
+        assert "function deriveFlow(job, events, opts)" in html and "EventSource" in html
+        assert html.count("// ---- flow:begin") == 1 and html.count("// ---- flow:end") == 1
+        assert "Running now" in html
         code, _ = get(f"{base}/jobs/{job_id}/events.jsonl")
         assert code == 200
         refs = re.findall(r"""(?:src|href)\s*=\s*["']([^"']*)""", html)
@@ -266,3 +274,149 @@ def test_the_page_still_works_as_a_static_file(project):
     finally:
         proc.terminate()
         proc.wait()
+
+
+# ---- GET /api/jobs/<job>/events: the job dialog's live stream ------------------------------
+
+
+@contextlib.contextmanager
+def stream(base, path, headers=None):
+    """An open GET of an event stream; yields the response."""
+    port = int(base.rsplit(":", 1)[1])
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+    conn.request("GET", path, headers=headers or {})
+    try:
+        yield conn.getresponse()
+    finally:
+        conn.close()
+
+
+def read_until(resp, want, timeout=5):
+    """The SSE messages read until one matches `want(msg)`; fails after `timeout` seconds."""
+    msgs, msg, deadline = [], {}, time.monotonic() + timeout
+    while True:
+        left = deadline - time.monotonic()
+        assert left > 0, f"no matching message in {timeout}s: {msgs}"
+        resp.fp.raw._sock.settimeout(left)
+        line = resp.fp.readline()
+        assert line, f"the stream ended: {msgs}"
+        line = line.decode().rstrip("\n")
+        if line.startswith(":"):
+            continue
+        if line:
+            key, _, value = line.partition(": ")
+            msg[key] = value
+            continue
+        if msg:
+            if "data" in msg:
+                msg["json"] = json.loads(msg["data"])
+            msgs.append(msg)
+            if want(msg):
+                return msgs
+            msg = {}
+
+
+def is_job(msg):
+    return msg.get("event") == "job"
+
+
+def is_event(msg):
+    return msg.get("event") == "event"
+
+
+def test_the_event_stream_sends_new_events(project):
+    job_id = logged_job(project)
+    with dashboard(project) as base, stream(base, f"/api/jobs/{job_id}/events") as resp:
+        assert resp.status == 200
+        assert resp.getheader("Content-Type") == "text/event-stream"
+        assert resp.getheader("Cache-Control") == "no-store"
+        lines = (project.root / "factory" / "jobs" / job_id / "events.jsonl").read_text().splitlines()
+        first = read_until(resp, lambda m: is_event(m) and m["id"] == str(len(lines)))
+        assert any(is_job(m) and m["json"]["id"] == job_id for m in first)
+        assert [m["id"] for m in first if is_event(m)] == [str(i) for i in range(1, len(lines) + 1)]
+        note = first[-1]
+        assert note["json"]["msg"] == "<img src=x onerror=alert(1)>"
+        assert json.loads(note["data"]) == json.loads(lines[-1])
+        project.bin("job", "event", job_id, "note", "msg=hello")
+        msgs = read_until(resp, lambda m: is_event(m) and m["json"].get("msg") == "hello")
+        assert msgs[-1]["json"]["type"] == "note" and msgs[-1]["id"] == str(len(lines) + 1)
+
+
+def test_the_event_stream_resumes_and_holds_back_half_lines(project):
+    job_id = logged_job(project)
+    log = project.root / "factory" / "jobs" / job_id / "events.jsonl"
+    n = len(log.read_text().splitlines())
+    with dashboard(project) as base:
+        with stream(base, f"/api/jobs/{job_id}/events", {"Last-Event-ID": str(n)}) as resp:
+            read_until(resp, is_job)
+            project.bin("job", "event", job_id, "note", "msg=after")
+            msgs = read_until(resp, is_event)
+            assert [m["id"] for m in msgs if is_event(m)] == [str(n + 1)]
+            assert msgs[-1]["json"]["msg"] == "after"
+        with stream(base, f"/api/jobs/{job_id}/events?since={n}") as resp:
+            msgs = read_until(resp, is_event)
+            assert [m["id"] for m in msgs if is_event(m)] == [str(n + 1)]
+            # a bad line is skipped but counted; a half line waits for its newline
+            line = json.dumps({"type": "note", "msg": "half"})
+            with open(log, "a") as f:
+                f.write("not json\n" + line[:10])
+            time.sleep(1.2)
+            with open(log, "a") as f:
+                f.write(line[10:] + "\n")
+            msgs = read_until(resp, is_event)
+            assert [(m["id"], m["json"]["msg"]) for m in msgs if is_event(m)] == [(str(n + 3), "half")]
+
+
+def test_the_event_stream_sends_job_json_changes(project):
+    job_id = logged_job(project)
+    path = project.root / "factory" / "jobs" / job_id / "job.json"
+    with dashboard(project) as base, stream(base, f"/api/jobs/{job_id}/events?since=999") as resp:
+        msgs = read_until(resp, is_job)
+        assert msgs[-1]["json"] == json.loads(path.read_text())
+        job = json.loads(path.read_text())
+        job["title"] = "Changed title"
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(job))
+        os.replace(tmp, path)
+        msgs = read_until(resp, is_job)
+        assert msgs[-1]["json"]["title"] == "Changed title"
+        assert not [m for m in msgs if is_event(m)]
+
+
+def test_the_event_stream_refuses_bad_job_references(project):
+    job_id = logged_job(project)
+    with dashboard(project) as base:
+        for path in ("/api/jobs/999-nope/events", "/api/jobs/..%2Fconfig.json/events", "/api/jobs/gh:999/events",
+                     f"/api/jobs/..%2F..%2F{job_id}/events"):
+            code, body = get(base + path)
+            assert code == 404, path
+            assert json.loads(body) == {"error": "no such job"}, path
+        code, _ = get(f"{base}/api/jobs/gh:1/events")
+        assert code == 200
+
+
+def test_an_open_stream_blocks_nothing(project):
+    job_id = logged_job(project)
+    with dashboard(project) as base, stream(base, f"/api/jobs/{job_id}/events") as resp:
+        read_until(resp, is_job)
+        t = time.monotonic()
+        with urllib.request.urlopen(base + "/api/info", timeout=2) as r:
+            assert r.status == 200
+        with urllib.request.urlopen(base + "/dashboard.html", timeout=2) as r:
+            assert r.status == 200
+        assert time.monotonic() - t < 2
+        res = subprocess.run([str(project.root / "factory" / "bin" / "job"), "show", job_id], cwd=project.root,
+                             env=project.env, capture_output=True, text=True, timeout=10)
+        assert res.returncode == 0 and json.loads(res.stdout)["id"] == job_id
+        project.bin("job", "event", job_id, "note", "msg=still-open")
+        read_until(resp, lambda m: is_event(m) and m["json"].get("msg") == "still-open")
+
+
+def test_info_reports_spec_approval(project):
+    with dashboard(project) as base:
+        code, body = get(base + "/api/info")
+        assert code == 200 and json.loads(body)["spec_approval"] is False
+    project.config(spec_approval=True)
+    with dashboard(project) as base:
+        code, body = get(base + "/api/info")
+        assert code == 200 and json.loads(body)["spec_approval"] is True
