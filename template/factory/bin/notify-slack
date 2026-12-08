@@ -1,0 +1,45 @@
+#!/usr/bin/env python3
+"""Post the factory's notify message to a Slack incoming webhook.
+
+Usage, in factory/config.json:
+  "notify": {"command": "factory/bin/notify-slack", ...}
+
+Reads the message on stdin and the webhook from SLACK_WEBHOOK_URL (export it in the
+environment the factory runs in). Escapes &, < and > so task text can't mention
+@channel or fake a link. Never prints the webhook URL.
+"""
+
+import json
+import os
+import sys
+import urllib.error
+import urllib.request
+
+
+def fail(msg: str) -> None:
+    print(f"notify-slack: {msg}", file=sys.stderr)
+    sys.exit(1)
+
+
+def main() -> None:
+    url = os.environ.get("SLACK_WEBHOOK_URL", "").strip()
+    if not url:
+        fail("SLACK_WEBHOOK_URL is not set")
+    text = sys.stdin.read().replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    try:
+        req = urllib.request.Request(url, data=json.dumps({"text": text}).encode(),
+                                     headers={"Content-Type": "application/json"}, method="POST")
+        with urllib.request.urlopen(req, timeout=5) as res:
+            res.read()
+    except urllib.error.HTTPError as e:
+        fail(f"the webhook answered HTTP {e.code}")
+    except urllib.error.URLError as e:
+        fail("the webhook is unreachable: " + str(e.reason).replace(url, "<webhook>"))
+    except ValueError:
+        fail("SLACK_WEBHOOK_URL is not a valid URL")
+    except OSError as e:
+        fail("the POST failed: " + str(e).replace(url, "<webhook>"))
+
+
+if __name__ == "__main__":
+    main()

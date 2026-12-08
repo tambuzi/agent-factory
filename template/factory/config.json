@@ -11,6 +11,11 @@
     "needs_human": "factory:needs-human",
     "approved": "factory:approved"
   },
+  "notify": {
+    "command": null,
+    "stages": ["spec-review", "needs-info", "needs-human", "ready", "merged", "rejected"],
+    "timeout_sec": 10
+  },
   "sources": {
     "github": {
       "enabled": true

@@ -17,7 +17,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Dict, List, Optional
 
-from . import integrations, sources
+from . import integrations, notify, sources
 from .common import (BIN, CONFIG, JOBS, REPO, TERMINAL, WAITING, Refused, body_after_header,
                      first_line, header, job_dir, now, run, section, write_atomic)
 
@@ -106,6 +106,7 @@ def load(job_id: str) -> dict:
 def save(job: dict) -> None:
     write_atomic(job_dir(job["id"]) / "job.json", json.dumps(job, indent=2) + "\n")
     write_index()
+    notify.send(job)
 
 
 def write_index() -> None:
@@ -514,6 +515,7 @@ def advance(job: dict, stage: str) -> dict:
 
     job["stage"] = stage
     job["ended"] = now() if stage in TERMINAL | WAITING else None
+    notify.record(job, stage)
     return job
 
 

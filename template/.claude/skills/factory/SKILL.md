@@ -65,7 +65,7 @@ A job has at most `max_rounds` build rounds. `factory/bin/job advance` sends the
 you and the agents never change it except through the scripts.
 
 ```
-<repo>/factory/config.json                    concurrency, rounds, labels, runtimes, routing, integrations
+<repo>/factory/config.json                    concurrency, rounds, labels, notify, runtimes, routing, integrations
 <repo>/factory/roles/<role>.md                the single source of each agent (render → .claude/agents, .kiro/agents)
 <repo>/factory/bin/job | gate | route | agent | learn | run | render | doctor | sources | dashboard
 <repo>/factory/inbox/                         local tasks (gitignored)
@@ -253,3 +253,5 @@ feature, ask.
   `factory/bin/job merge`, which uses `gh pr merge`, and only when `auto_merge` is on.
   The factory never deploys.
 - One PR per task, at most `max_rounds` rounds per job before a human is asked.
+- `notify` in config.json is the user's: a command the scripts run when a job waits or
+  ends (output in the job's `notify.log`). Never set or edit it; `job` runs it for you.

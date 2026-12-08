@@ -119,6 +119,10 @@ factory/bin/render [--check]           roles → .claude/agents + .kiro/agents
 You approve by merging the PR. With `auto_merge: false` (the default) an approved job
 waits in `ready` with the PR labeled `factory:approved`.
 
+To hear when a job waits on you or ends, set `notify.command` in `config.json`. The
+factory runs it on each listed stage change, with the event in `FACTORY_*` variables
+and a two-line message on stdin; `factory/bin/notify-slack` posts it to a Slack webhook.
+
 ## What's in here
 
 ```
@@ -136,6 +140,7 @@ template/                         copied into a project
   factory/bin/learn               retro.md, learner trigger, local lesson fallback
   factory/bin/sources             source status, courier sync, validated import / ack
   factory/bin/dashboard           the web view server (localhost only)
+  factory/bin/notify-slack        example notify hook: posts a stage change to a Slack webhook
   factory/lib/factory_core/sources/   github, jira (mcp | rest), local inbox, command
   factory/bin/render | doctor
   factory/lib/factory_core/       shared code (stdlib only, Python 3.9+)
@@ -157,6 +162,9 @@ DESIGN.md                         how it works and why
   reaches agents only as quoted data. The Jira courier copies ticket text and the
   scripts validate what it hands back; a ticket without the label never becomes a task.
 - The dashboard listens on 127.0.0.1 only and refuses cross-site task submissions.
+- The notify hook runs only the command in `config.json`, without a shell; task text
+  reaches it only in environment variables and stdin, never as arguments. It is
+  best-effort: a failing or slow notifier is logged to `notify.log` and never blocks a job.
 - Agents push only `factory/*` branches. Merges happen only through `factory/bin/job
   merge`, only when `auto_merge` is on. The factory never deploys.
 - A branch can't change what judges it: the gate runs the main checkout's checks and
