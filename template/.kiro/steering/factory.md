@@ -74,6 +74,12 @@ Everything goes through the scripts:
   why and the job stays `ready`.
 - **The dashboard** (`factory/bin/dashboard`) has the same actions in its job dialog:
   approve spec, send feedback, reject, merge PR. Each runs the `factory/bin/job` command.
+- **What happened, step by step**: every job has `factory/jobs/<id>/events.jsonl`, one
+  JSON line per event (stage changes, agent runs, gate results, comments, notify),
+  written by the scripts. `factory/bin/agent` and `factory/bin/gate` record their own
+  events; `factory/bin/job event <id> <type> key=value ...` is there for any agent run
+  that doesn't go through `factory/bin/agent`. The dashboard's job dialog shows it as a
+  timeline.
 - **Steering by comment**: people can also comment `/factory approve`,
   `/factory reject <reason>` or `/factory <feedback>` on a waiting job's task or, on
   GitHub, its PR. `factory/bin/job queue` (and so `factory/bin/run`) acts on it and may

@@ -5,9 +5,10 @@ form to send the factory a new task (it lands in the local inbox).
 Usage:
   dashboard [--port 8765]        then open http://127.0.0.1:8765/
 
-Listens on 127.0.0.1 only. Writes need the `X-Factory: 1` header, a same-origin
-request and a loopback Host header, so other web pages open in your browser can't post
-to it. Job actions (POST /api/jobs/<job>/<action>, JSON only) run `factory/bin/job`
+Listens on 127.0.0.1 only. Every request, reads included, needs a loopback Host header
+(127.0.0.1 or localhost), so a DNS-rebinding page can't read job files through it.
+Writes also need the `X-Factory: 1` header and a same-origin request, so other web pages
+open in your browser can't post to it. Job actions (POST /api/jobs/<job>/<action>, JSON only) run `factory/bin/job`
 with the same name: approve-spec, feedback, reject, merge-pr.
 """
 
@@ -64,9 +65,24 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
-        self.wfile.write(data)
+        if self.command != "HEAD":
+            self.wfile.write(data)
+
+    def _refuse_foreign_host(self):
+        """Answer 403 and return True unless the Host header is loopback (against DNS rebinding)."""
+        if self._loopback_host():
+            return False
+        self._json(403, {"error": "the Host header isn't 127.0.0.1 or localhost"})
+        return True
+
+    def do_HEAD(self):
+        if self._refuse_foreign_host():
+            return
+        return super().do_HEAD()
 
     def do_GET(self):
+        if self._refuse_foreign_host():
+            return
         path = self.path.split("?", 1)[0]
         if path in ("/", ""):
             self.path = "/dashboard.html"

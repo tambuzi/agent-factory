@@ -91,9 +91,15 @@ before routing, intake uses config.json `runtime`).
   name. Pass `model` from `job.json` `agents.reviewers` for reviewers only; the other
   roles' frontmatter sets it. Name the builder `builder-<id>` and resume it with
   `SendMessage` to that name when this session spawned it; otherwise spawn a new one.
+  Subagents skip `factory/bin/agent`, so record them in the job's `events.jsonl`
+  yourself: before spawning, run `factory/bin/job event <id> agent-start role=<role>
+  runtime=claude model=<model> round=<n>`; when it finishes, run
+  `factory/bin/job event <id> agent-finish role=<role> runtime=claude round=<n>
+  reply="<its one-line reply>"`. `job event` takes no lock, so it never waits on a merge.
 - **kiro**: run `factory/bin/agent <id> <role> [--note "<message>"]` with Bash in the
   background (`run_in_background`). It builds the same prompt, runs Kiro headless,
-  records cost, and prints the agent's one-line reply when it exits.
+  records cost, and prints the agent's one-line reply when it exits. It records its own
+  `agent-start` and `agent-finish` events.
 
 Agents reply with one line. While agents run, don't poll and don't wait: end your turn
 with a one-line status; you are notified when each finishes.
