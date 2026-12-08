@@ -270,6 +270,47 @@ json.dump(d, open(S, "w"))
     assert t["mark"] == "approved" and any("Factory intake" in c["body"] for c in t["comments"])
 
 
+def test_command_source_task_is_steered_by_a_comment_with_a_plus_0000_time(project, tmp_path):
+    store = tmp_path / "tasks.json"
+    store.write_text(json.dumps({"T-1": {"title": "Add a feature file", "body": "Add feature.txt.", "state": "open",
+                                         "comments": []}}))
+    script = tmp_path / "my-tasks"
+    script.write_text(f"""#!/usr/bin/env python3
+import json, sys
+S = "{store}"
+d = json.load(open(S)); a = sys.argv[1:]
+if a[0] == "list":
+    print(json.dumps([{{"ref": k, "title": t["title"]}} for k, t in d.items() if t["state"] == "open"]))
+elif a[0] == "fetch":
+    t = d[a[1]]
+    print(json.dumps({{"title": t["title"], "body": t["body"], "author": "carol", "url": "https://tasks.test/" + a[1],
+                      "open": True, "queued": True, "comments": t["comments"]}}))
+elif a[0] == "comment":
+    d[a[1]]["comments"].append({{"who": "factory", "body": sys.stdin.read(), "factory": True, "trusted": True}})
+elif a[0] == "mark":
+    d[a[1]]["mark"] = a[2]
+json.dump(d, open(S, "w"))
+""")
+    script.chmod(0o755)
+    enable_source(project, "command", command=str(script))
+    project.config(spec_approval=True)
+    project.bin("run", "--task", "cmd:T-1")
+    job_id = project.jobs()[0]
+    assert project.job(job_id)["stage"] == "spec-review"
+    d = json.loads(store.read_text())
+    # +0000 times on both sides of the wait: only the later one counts
+    d["T-1"]["comments"] += [
+        {"who": "carol", "body": "/factory reject Too old.", "at": "2000-01-01T00:00:00.000+0000", "trusted": True},
+        {"who": "carol", "body": "/factory approve", "at": "2999-01-01T10:00:00.000+0000", "trusted": True}]
+    store.write_text(json.dumps(d))
+    rows = [l.split("\t") for l in project.bin("job", "queue").stdout.splitlines()]
+    assert ["resume", "cmd:T-1", job_id, "build"] == rows[0][:4]
+    assert project.job(job_id)["stage"] == "build"
+    assert "By carol in a comment on cmd:T-1" in (jobs_dir(project) / job_id / "spec-approval.md").read_text()
+    bodies = [c["body"] for c in json.loads(store.read_text())["T-1"]["comments"]]
+    assert any("spec approved by carol" in b for b in bodies)
+
+
 # ---- the web view -----------------------------------------------------------------------
 
 

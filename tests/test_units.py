@@ -215,3 +215,22 @@ def test_doctor_warns_when_nothing_uses_the_served_app(project, tmp_path):
     assert "warn  qa-review host checks" in out
     (project.root / ".qa-review.yaml").write_text('checks:\n  - {name: smoke, kind: api, cmd: "curl -f {host}/"}\n')
     assert "ok    qa-review host checks: found" in project.bin("doctor", check=False).stdout
+
+
+def test_steer_parses_commands_and_times(project):
+    out = py(project, """
+from factory_core import jobs as J
+for t in ["2026-01-01T10:00:00Z", "2026-01-01T10:00:00+00:00", "2026-01-01T10:00:00.000+0000",
+          "2026-01-01T12:00:00.5+0200", "2026-01-01T10:00:00", "yesterday", ""]:
+    d = J.parse_time(t)
+    print(d.isoformat() if d else None)
+for b in ["/factory approve", "  /factory Approve, looks good", "/factory reject", "/factory reject Not needed.",
+          "/factory\\nUse tabs.\\nAnd spaces.", "/factory", "/factoryx approve", "please /factory approve"]:
+    a = J.command_arg(b)
+    print(repr(None if a is None else J.command_kind(a)))
+""").splitlines()
+    assert out[:7] == ["2026-01-01T10:00:00+00:00"] * 3 + ["2026-01-01T12:00:00.500000+02:00",
+                                                           "2026-01-01T10:00:00+00:00", "None", "None"]
+    assert out[7:] == ["('approve', '')", "('approve', 'looks good')", "('reject', '')",
+                       "('reject', 'Not needed.')", "('feedback', 'Use tabs.\\nAnd spaces.')",
+                       "('empty', '')", "None", "None"]
