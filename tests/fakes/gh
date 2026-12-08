@@ -40,7 +40,12 @@ def main(a):
         print(s.get("operator", "operator"))
     elif a[0] == "api" and a[1].startswith("repos/{owner}/{repo}/collaborators/") and a[1].endswith("/permission"):
         login = a[1].split("/")[4]
-        out({"permission": s.get("permissions", {}).get(login, "read")})
+        perm = s.get("permissions", {}).get(login, "read")
+        if perm == "404":
+            print("gh: Not Found (HTTP 404)", file=sys.stderr)
+            save(s)
+            sys.exit(1)
+        out({"permission": perm})
     elif a[:2] == ["auth", "status"]:
         print("Logged in")
     elif a[:2] == ["label", "create"]:

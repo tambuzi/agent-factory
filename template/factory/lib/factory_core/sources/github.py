@@ -6,7 +6,7 @@ import json
 import re
 from typing import Dict, List, Optional, Tuple
 
-from ..common import run
+from ..common import Refused, run
 from .base import Source, TaskData, label_change
 
 MARKER = "<!-- factory -->"
@@ -40,12 +40,17 @@ class GitHub(Source):
         """True when `login` has write access to this repo (admin, maintain or write).
 
         Asked once per login and cached for the rest of this process (one `job queue` pass).
+        Fails closed: an odd login or any failed lookup (404, network, bad JSON) is "no".
         """
-        if not re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?", login or ""):
-            return False
         if login not in self._can_write:
-            res = gh_json("api", f"repos/{{owner}}/{{repo}}/collaborators/{login}/permission")
-            self._can_write[login] = res.get("permission") in WRITE_PERMISSIONS
+            allowed = False
+            if re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?", login or ""):
+                try:
+                    res = gh_json("api", f"repos/{{owner}}/{{repo}}/collaborators/{login}/permission")
+                    allowed = isinstance(res, dict) and res.get("permission") in WRITE_PERMISSIONS
+                except (Refused, ValueError):
+                    allowed = False
+            self._can_write[login] = allowed
         return self._can_write[login]
 
     def list_ready(self) -> List[Tuple[str, str]]:

@@ -154,6 +154,23 @@ def test_untrusted_commenters_get_one_notice(project):
     assert project.job(job_id)["steer"]["untrusted_noted"] is True
 
 
+def test_a_failed_permission_lookup_fails_closed_for_that_comment_only(project):
+    job_id = spec_review_job(project)
+    permit(project, "ghost", "404")  # the fake gh fails this lookup, as for a deleted login
+    permit(project, "bob", "write")
+    comment(project, "issue", 1, "ghost", "/factory Use tabs.")
+    comment(project, "issue", 1, "ghost", "/factory reject Nope.")
+    comment(project, "issue", 1, "bob", "/factory approve")
+    rows = queue(project)
+    assert not any(r[0] == "error" for r in rows), rows
+    assert ["resume", "gh:1", job_id, "build"] == rows[0][:4]
+    assert len(permission_calls(project, "ghost")) == 1, "the failed answer is cached for the pass"
+    assert "By @bob in a comment on gh:1" in (job_folder(project, job_id) / "spec-approval.md").read_text()
+    assert not (job_folder(project, job_id) / "rejection.md").exists()
+    assert len([b for b in marked(project) if "are ignored" in b]) == 1
+    assert len(project.job(job_id)["steer"]["handled"]) == 3
+
+
 def test_old_and_factory_comments_are_ignored(project):
     job = ready_job(project)
     comment(project, "issue", 1, "alice", "/factory Use tabs.", at="2000-01-01T00:00:00Z")
