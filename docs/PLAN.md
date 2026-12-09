@@ -71,7 +71,7 @@ task (gh / jira / local / cmd, labeled or queued)
 
 | Step | State |
 |---|---|
-| Core lib, scripts, ten roles plus courier, skill, steering | Done |
+| Core lib, scripts, eleven roles (with triage) plus courier, skill, steering | Done |
 | Task sources: github, jira (mcp + rest), local, command | Done |
 | Dashboard server with task form | Done |
 | Installer: off-PATH tool detection, `--jira` MCP wiring | Done |
@@ -89,6 +89,7 @@ task (gh / jira / local / cmd, labeled or queued)
 | Dashboard redesign: header totals, step bars, readable job detail, light/dark | Done |
 | Acceptance tests with evidence: `qa_review.acceptance` runs the spec's criteria as qa-review UACs in the gate, saves the HTML/PDF report and a per-UAC table in `checks.md` and the ready/needs-human comment | Done |
 | Factory fixes: merges pinned to `approved_sha` (`--match-head-commit`), the run log shows each agent's verdict, a usage/rate limit stops the run (exit 3, `limit` event, resume with `--task`), rescoped jobs say `Part of`, post their leftovers once and keep the task open | Done |
+| Untrusted `/factory` feedback as suggestions: queued with a flood cap (`steer.untrusted`, `steer.max_suggestions`), judged and summarised by the read-only `triage` agent, posted, and turned into feedback only by a trusted `/factory accept [<k>]` or `job accept` | Done |
 | Sub-tasks: a spec's optional `## Sub-tasks` section is checked, recorded in `job.json`, and built and gated one sub-task at a time on one PR (`gate → build` on PASS, `max_rounds` gate failures per sub-task, resume from the first unfinished one), then reviewed once | Done |
 
 ## Next, for the team

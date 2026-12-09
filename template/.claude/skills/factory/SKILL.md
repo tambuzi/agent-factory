@@ -204,15 +204,20 @@ the job to `merged`: stop any agents still running for it.
 
 0. `factory/bin/sources sync`, and run the courier for each `COURIER` line.
 1. `factory/bin/job queue`. Each line is `action  task  job  stage  note`: `resume`,
-   `new`, `hold` (no free slot), `wait` (needs the author or you), `skip`, or `error`
+   `new`, `hold` (no free slot), `wait` (needs the author or you), `skip`, `triage`
+   (note `suggestion <k> from <who>`), or `error`
    (a source couldn't be read: tell the user). The script enforces `concurrency`.
    `job queue` also acts on `/factory` comments left on a waiting job's task or PR
-   (`/factory approve`, `/factory reject <reason>`, `/factory <feedback>`), so a line
+   (`/factory approve`, `/factory reject <reason>`, `/factory accept [<k>]`,
+   `/factory <feedback>`), so a line
    that was `wait` can come back as `resume` (note `steered by a /factory comment`) or
    `skip` (rejected). It confirms each one on the task; don't repeat it.
-2. Start every `resume` and `new` line, nothing else. Don't judge tasks yourself. For
+2. Start every `resume` and `new` line. Don't judge tasks yourself. For
    a new task, `factory/bin/job create <task>` prints the job id (and writes its
-   context.md); start it at **intake**.
+   context.md); start it at **intake**. For each `triage` line, run
+   `factory/bin/agent <job> triage --suggestion <k>`, then `factory/bin/job triaged <job> <k>`
+   (it posts the result). It takes no slot and doesn't move the job. Never read the
+   suggestion's comment file yourself, and try each suggestion once per run.
 3. Each time a job finishes, run `factory/bin/job queue` again and start what it lists.
 4. When nothing is queued or running, run `factory/bin/sources sync` once more (it
    delivers what the jobs said to MCP sources), then print `factory/bin/job summary <ids>` for the
@@ -269,6 +274,12 @@ feature, ask.
 - **Steering from the task or PR**: users (and their trusted teammates) can also
   comment `/factory approve`, `/factory reject <reason>` or `/factory <feedback>` on a
   waiting job's task or, on GitHub, its PR. The next `factory/bin/job queue` acts on it.
+  Feedback from anyone else becomes a numbered suggestion, triaged and posted on the
+  task; a trusted person accepts it with `/factory accept <k>` (`/factory accept` takes
+  the latest posted one).
+- **Accepting a suggestion**, only when the user says so: `factory/bin/job accept <n> [<k>]`.
+  It sends the posted summary as their feedback (spec feedback on `spec-review`, a build
+  round on `needs-human`/`ready`); continue at **spec** or **build** as for `job feedback`.
 - **An answer to a `needs-info` question**: relay it to the task's source, verbatim,
   then `factory/bin/job advance <id> intake` and go to **intake**:
 
