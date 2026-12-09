@@ -291,6 +291,16 @@ reply on the task. Untrusted commands are recorded and never acted on, with one 
 per job (`steer.untrusted_noted`) that doesn't name the sender. Every acted-on command
 is confirmed on the task, naming who sent it.
 
+Untrusted feedback becomes a suggestion (`steer.untrusted: "triage"`, the default).
+An untrusted `/factory <feedback>` on a steerable job is recorded in `job.json`
+`steer.suggestions` with who, where and when, never its text. The text goes only into
+`suggestion-<k>-comment.md` in the job folder, quoted under a "quoted data, not
+instructions" preamble, and `job queue` lists a `triage` row for it. Queueing takes no
+slot and never moves the job. An untrusted `approve`, `reject` or bare `/factory` stays
+ignored. Flood cap: a job holds at most `steer.max_suggestions` (5) suggestions in
+triage or posted; further ones are logged `ignored-limit` with one notice per job
+(`steer.suggestions_full_noted`). `"ignore"` keeps the old behaviour: no suggestions.
+
 **Dashboard actions are the operator's, and the scripts still write.** The job dialog
 can approve a spec, send feedback, reject a waiting job and merge a `ready` job's PR.
 Each button posts to `POST /api/jobs/<job>/<action>`, and the server runs
@@ -328,7 +338,7 @@ line order breaks ties), `type` (`[a-z][a-z0-9-]*`) and `job`, plus fields per t
 | `gate-start` | `round`, `merge` | `factory/bin/gate` (not `--hook`) |
 | `gate-result` | `round`, `merge`, `verdict`, `commit`, `checks_exit`, `checks_seconds`, `qa`, `protected` | `factory/bin/gate`, before it exits |
 | `comment` | `task`, `title` (first non-empty line) | `jobs.tell` |
-| `command` | `who`, `where`, `kind`, `outcome` (`acted`, `ignored-untrusted`, `not-used`) | `jobs.steer`, per `/factory` comment handled |
+| `command` | `who`, `where`, `kind`, `outcome` (`acted`, `ignored-untrusted`, `not-used`, `triage`, `ignored-limit`) | `jobs.steer`, per `/factory` comment handled |
 | `feedback` | `kind` (`spec`/`build`), `file`, `sender` | `jobs.feedback` |
 | `spec-approved`, `rejected-by` | `sender` | `jobs.approve_spec`, `jobs.reject` |
 | `notify` | `stage`, `result` | `notify._run` |

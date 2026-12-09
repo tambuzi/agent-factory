@@ -2,6 +2,10 @@
   "concurrency": 2,
   "max_rounds": 3,
   "spec_approval": false,
+  "steer": {
+    "untrusted": "triage",
+    "max_suggestions": 5
+  },
   "base_branch": "main",
   "merge_method": "squash",
   "auto_merge": false,

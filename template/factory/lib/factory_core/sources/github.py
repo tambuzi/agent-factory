@@ -70,7 +70,8 @@ class GitHub(Source):
             factory = c["body"].startswith(MARKER)
             comments.append({"who": "factory" if factory else f"@{c['author']['login']}",
                              "body": self.strip_marker(c["body"]), "at": c["createdAt"],
-                             "factory": factory, "trusted": factory or c["author"]["login"] in trusted})
+                             "factory": factory, "trusted": factory or c["author"]["login"] in trusted,
+                             "url": c.get("url")})
         return TaskData(f"gh:{ref}", i["title"], i.get("body") or "", f"@{author}", i["url"],
                         i["state"] == "OPEN", self.labels["queue"] in {l["name"] for l in i["labels"]}, comments)
 
