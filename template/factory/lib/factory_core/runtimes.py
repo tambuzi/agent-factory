@@ -23,7 +23,7 @@ import uuid
 from pathlib import Path
 from typing import List, Optional
 
-from .common import CONFIG, REPO, Refused, run
+from .common import BIN, CONFIG, REPO, Refused, run
 from .render import load_roles
 
 MCP_SERVERS = ("graphskill", "aos", "qa-review")
@@ -89,6 +89,10 @@ def claude_argv(role: str, prompt: str, model: Optional[str], session_id: Option
             "--output-format", "json",
             "--permission-mode", s.get("permission_mode", "acceptEdits"),
             "--allowedTools", *tools]
+    if "triage-guard" in roles[role].hooks:
+        # `claude -p --agent` ignores hooks in the agent's frontmatter; --settings hooks always run
+        guard = {"type": "command", "command": shlex.quote(str(BIN / "triage-guard"))}
+        argv += ["--settings", json.dumps({"hooks": {"PreToolUse": [{"matcher": "*", "hooks": [guard]}]}})]
     if model:
         argv += ["--model", model]
     if resume and session_id:

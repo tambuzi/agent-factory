@@ -67,9 +67,14 @@ print(json.dumps({
   "claude": claude_argv("reviewer-code", "PROMPT", "haiku", None, False),
   "claude_resume": claude_argv("builder", "P", None, "sid-1", True),
   "kiro": kiro_argv("builder", "PROMPT", "opus", True),
+  "triage": claude_argv("triage", "P", "haiku", None, False),
 }))
 """)
     a = json.loads(out)
+    t = a["triage"]
+    hooks = json.loads(t[t.index("--settings") + 1])["hooks"]["PreToolUse"]
+    assert hooks[0]["matcher"] == "*" and hooks[0]["hooks"][0]["command"].endswith("/factory/bin/triage-guard")
+    assert "--settings" not in a["claude"], "only guarded roles get the hook"
     c = a["claude"]
     assert c[:4] == ["claude", "-p", "--agent", "reviewer-code"]
     assert "--output-format" in c and c[c.index("--model") + 1] == "haiku"
