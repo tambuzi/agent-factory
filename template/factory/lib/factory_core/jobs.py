@@ -369,6 +369,28 @@ def spec_digest(job: dict, waiting: bool) -> str:
     return "\n\n".join(p for p in parts if p)
 
 
+def rescoped(job: dict) -> bool:
+    return bool((job.get("intake") or {}).get("rescoped"))
+
+
+def post_leftovers(job: dict) -> None:
+    """Once per rescoped job: list on the task what intake left out, so the task stays actionable.
+
+    The bullets come from intake.md, a file the factory's own intake agent wrote; they are
+    posted as text and never acted on."""
+    left = section(job_dir(job["id"]) / "intake.md", "Left out") or ""
+    bullets = [line.strip()[2:].strip() for line in left.splitlines() if line.strip().startswith("- ")]
+    body = f"### Factory: left out of this PR\n\nPR {job['pr_url']} builds part of this task. "
+    if bullets:
+        body += ("These parts were left out; the task stays open so you can queue them again:\n\n"
+                 + "\n".join(f"- [ ] {b}" for b in bullets))
+    else:
+        body += ("Intake didn't list the parts it left out: see the intake comment above. "
+                 "The task stays open so you can queue the rest again.")
+    tell(job, body)
+    job["leftovers_posted"] = True
+
+
 def advance(job: dict, stage: str) -> dict:
     old = job["stage"]
     require(stage in TRANSITIONS.get(old, set()) or (stage == "merged" and old not in TERMINAL),
@@ -378,7 +400,7 @@ def advance(job: dict, stage: str) -> dict:
 
     if stage == "merged":
         require(job["pr"] and pr_state(job) == "MERGED", "the PR isn't merged")
-        mark(job, "done")
+        mark(job, "started" if rescoped(job) else "done")  # a rescoped task stays open for its leftovers
 
     elif stage == "rejected" and old in WAITING:
         require((d / "rejection.md").exists(), "use `job reject` to reject a waiting job")
@@ -396,6 +418,8 @@ def advance(job: dict, stage: str) -> dict:
         if stage == "spec":
             require(job.get("agents"), "route the job first: factory/bin/route " + job["id"])
             i = job["intake"]
+            src, ref = task(job)
+            job["pr_link"] = src.pr_link(ref, partial=bool(i.get("rescoped")))
             title += f" (risk {i['risk']}, surfaces: {', '.join(i['surfaces']) or 'none'})"
         tell(job, f"{title}\n\n{body_after_header(d / 'intake.md')}")
         if stage == "needs-info":
@@ -535,6 +559,9 @@ def advance(job: dict, stage: str) -> dict:
             tell(job, f"### Factory: approved, ready to merge\n\nPR: {job['pr_url']}{note}")
         mark(job, "approved")
 
+    if stage in ("ready", "merged") and rescoped(job) and not job.get("leftovers_posted"):
+        post_leftovers(job)
+
     if stage in TERMINAL and Path(job["worktree"]).exists():
         run(["git", "worktree", "remove", "--force", job["worktree"]])
         run(["git", "branch", "-D", job["branch"]], check=False)
@@ -570,7 +597,7 @@ def create(key: str) -> str:
     job = {
         "id": job_id, "issue": key, "title": data.title, "issue_url": data.url,
         "pr_link": src.pr_link(ref), "pr_title_prefix": src.pr_title_prefix(ref),
-        "pr": None, "pr_url": None,
+        "pr": None, "pr_url": None, "approved_sha": None,
         "branch": f"factory/{job_id}",
         "worktree": str(REPO / ".worktrees" / job_id),
         "stage": "intake", "round": 0, "round_limit": int(CONFIG.get("max_rounds", 3)),
@@ -793,8 +820,11 @@ def queue() -> List[tuple]:
         elif j["stage"] == "ready":
             other_rows.append(("wait", key, j["id"], j["stage"], f"approved: merge PR #{j['pr']}"))
         elif j["stage"] in TERMINAL:
-            other_rows.append(("skip", key, j["id"], j["stage"],
-                               "merged" if j["stage"] == "merged" else f"rejected; delete factory/jobs/{j['id']} to retry"))
+            if j["stage"] == "merged" and rescoped(j):
+                note = f"merged part; the rest is listed on the task: delete factory/jobs/{j['id']} to queue it again"
+            else:
+                note = "merged" if j["stage"] == "merged" else f"rejected; delete factory/jobs/{j['id']} to retry"
+            other_rows.append(("skip", key, j["id"], j["stage"], note))
         else:
             running_rows.append(("resume", key, j["id"], j["stage"], f"round {j['round']}"))
     for key, j in sorted(jobs.items()):
@@ -836,6 +866,7 @@ def merge(job: dict) -> str:
                     f"See round-{job['round']}/merge-checks.md.\n\n{gate.stdout.strip()}")
     try:
         git(job, "push", "origin", job["branch"])
+        job["approved_sha"] = git(job, "rev-parse", "HEAD").stdout.strip()
         if not CONFIG.get("auto_merge"):
             save(advance(sync(job), "ready"))
             return f"{job['id']}: ready: PR #{job['pr']} approved, waiting for a human to merge"
@@ -848,10 +879,20 @@ def merge(job: dict) -> str:
 
 
 def merge_on_github(job: dict) -> None:
-    """Un-draft the job's PR and merge it with merge_method. Raises Refused if GitHub refuses."""
+    """Un-draft the job's PR and merge it with merge_method, pinned to approved_sha when the job has one.
+    Raises Refused if GitHub refuses (for example because the branch moved after approval)."""
     if gh_json("pr", "view", str(job["pr"]), "--json", "isDraft")["isDraft"]:
         gh("pr", "ready", str(job["pr"]))
-    gh("pr", "merge", str(job["pr"]), f"--{CONFIG.get('merge_method', 'squash')}")
+    args = ["pr", "merge", str(job["pr"]), f"--{CONFIG.get('merge_method', 'squash')}"]
+    sha = job.get("approved_sha")
+    if sha:  # only the commit the merge gate passed on; jobs from before the pin have none
+        args += ["--match-head-commit", sha]
+    res = run(["gh", *args], check=False)
+    if res.returncode != 0:
+        why = (res.stderr or res.stdout).strip()
+        if sha:
+            raise Refused(f"GitHub refused to merge PR #{job['pr']} at the approved commit {sha[:7]}: {why}")
+        raise Refused(f"`gh {' '.join(args)}` failed: {why}")
 
 
 def merge_pr(job: dict) -> str:

@@ -54,8 +54,9 @@ class Source:
 
     # -- linking the PR -------------------------------------------------------
 
-    def pr_link(self, ref: str) -> str:
-        """Line for the PR body that links it to the task."""
+    def pr_link(self, ref: str, partial: bool = False) -> str:
+        """Line for the PR body that links it to the task. partial: the PR builds only part of
+        it (intake rescoped the task), so merging it must not close the task."""
         return f"Task: {self.name}:{ref}"
 
     def pr_title_prefix(self, ref: str) -> str:
