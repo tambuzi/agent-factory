@@ -185,6 +185,9 @@ elif role == "courier":
     print(f"SYNCED: {len(brief['ops'])} ops delivered, {len(tickets)} tickets read")
 elif role == "triage":
     k = re.search(r"Suggestion (\d+):", prompt).group(1)
+    if os.environ.get("FACTORY_SUGGESTION") != k:  # triage-guard needs it
+        print("FACTORY_SUGGESTION not set for this suggestion", file=sys.stderr)
+        sys.exit(1)
     t = sc.get("triage", "RELEVANT")
     v = t.get(k, "RELEVANT") if isinstance(t, dict) else t
     (job / f"suggestion-{k}.md").write_text(

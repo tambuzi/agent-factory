@@ -216,7 +216,8 @@ the job to `merged`: stop any agents still running for it.
    a new task, `factory/bin/job create <task>` prints the job id (and writes its
    context.md); start it at **intake**. For each `triage` line, run
    `factory/bin/agent <job> triage --suggestion <k>`, then `factory/bin/job triaged <job> <k>`
-   (it posts the result). It takes no slot and doesn't move the job. Never read the
+   (it posts the result). Always through `factory/bin/agent`, never as a subagent: it sets
+   what `factory/bin/triage-guard` needs to confine the agent. It takes no slot and doesn't move the job. Never read the
    suggestion's comment file yourself, and try each suggestion once per run.
 3. Each time a job finishes, run `factory/bin/job queue` again and start what it lists.
 4. When nothing is queued or running, run `factory/bin/sources sync` once more (it

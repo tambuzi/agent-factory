@@ -1,0 +1,76 @@
+#!/usr/bin/env python3
+"""PreToolUse hook for the triage agent (Claude Code and Kiro): confine its file tools.
+
+The triage agent reads an outsider's comment, so its tool calls are treated as hostile.
+It may only Read its inputs in the job folder (suggestion-<k>-comment.md, spec.md,
+intake.md, decision.md) and Write exactly suggestion-<k>.md. Every other call is
+blocked (exit 2, the reason on stderr): other files, other tools, Grep and Glob, and
+any call this script can't understand. The job folder and k come from the environment
+`factory/bin/agent` sets (FACTORY_JOB_FOLDER, FACTORY_SUGGESTION); without them,
+everything is blocked.
+
+Reads the hook event as JSON on stdin: {"tool_name", "tool_input", "cwd"}.
+"""
+
+import json
+import os
+import re
+import sys
+from pathlib import Path
+
+READ_TOOLS = {"Read", "fs_read", "read"}
+WRITE_TOOLS = {"Write", "fs_write", "write"}
+PATH_KEYS = {"file_path", "path", "paths", "filePath", "notebook_path"}
+
+
+def block(why):
+    print(f"triage-guard: blocked: {why}", file=sys.stderr)
+    sys.exit(2)
+
+
+def paths(value):
+    """Every value under a path-like key, anywhere in the tool input."""
+    out = []
+    if isinstance(value, dict):
+        for k, v in value.items():
+            if k in PATH_KEYS:
+                out += v if isinstance(v, list) else [v]
+            else:
+                out += paths(v)
+    elif isinstance(value, list):
+        for v in value:
+            out += paths(v)
+    return out
+
+
+def main():
+    folder, k = os.environ.get("FACTORY_JOB_FOLDER"), os.environ.get("FACTORY_SUGGESTION", "")
+    if not folder or not re.fullmatch(r"\d+", k):
+        block("not a triage run (FACTORY_JOB_FOLDER and FACTORY_SUGGESTION unset)")
+    try:
+        event = json.loads(sys.stdin.read() or "{}")
+    except json.JSONDecodeError:
+        block("unreadable hook input")
+    tool = event.get("tool_name") or ""
+    base = Path(folder).resolve()
+    if tool in READ_TOOLS:
+        allowed = {base / f"suggestion-{k}-comment.md", base / "spec.md", base / "intake.md", base / "decision.md"}
+    elif tool in WRITE_TOOLS:
+        allowed = {base / f"suggestion-{k}.md"}
+    else:
+        block(f"the triage agent may only Read its inputs and Write suggestion-{k}.md, not use {tool or '?'}")
+    found = paths(event.get("tool_input") or {})
+    if not found:
+        block(f"{tool}: no file path")
+    cwd = Path(event.get("cwd") or os.getcwd())
+    for p in found:
+        if not isinstance(p, str) or not p:
+            block(f"{tool}: bad path")
+        target = (cwd / os.path.expanduser(p)).resolve()
+        if target not in allowed:
+            block(f"{tool} {p}: outside the files this triage may touch")
+    sys.exit(0)
+
+
+if __name__ == "__main__":
+    main()

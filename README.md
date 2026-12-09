@@ -142,7 +142,7 @@ them, so `/factory run`, `run --poll` and the dashboard all act on them. The fac
 confirms each one with a comment on the task.
 
 Feedback from someone who can't steer the job becomes a numbered **suggestion**. A
-read-only `triage` agent judges it and writes a neutral summary, which the factory
+`triage` agent, confined by a hook to reading its inputs and writing one file, judges it and writes a neutral summary, which the factory
 posts on the task; a trusted person turns it into feedback with `/factory accept <k>`
 (or `factory/bin/job accept <job> [<k>]`). Set `steer.untrusted: "ignore"` to only log
 such comments.
@@ -169,6 +169,7 @@ template/                         copied into a project
   factory/bin/sources             source status, courier sync, validated import / ack
   factory/bin/dashboard           the web view server (localhost only)
   factory/bin/notify-slack        example notify hook: posts a stage change to a Slack webhook
+  factory/bin/triage-guard        PreToolUse hook: the triage agent reads its inputs, writes one file
   factory/lib/factory_core/sources/   github, jira (mcp | rest), local inbox, command
   factory/bin/render | doctor
   factory/lib/factory_core/       shared code (stdlib only, Python 3.9+)
@@ -195,7 +196,7 @@ DESIGN.md                         how it works and why
   the operator, and on GitHub anyone with write access to the repo), were
   written after the job started waiting, and haven't acted before. Others get one
   notice per job, except feedback, which becomes a suggestion: the outsider's text is
-  read only by the read-only triage agent, and only its summary, accepted with
+  read only by the triage agent, which a hook confines to its inputs and one output file, and only its summary, accepted with
   `/factory accept`, reaches the spec writer or builder (at most
   `steer.max_suggestions` waiting per job). Comment text only ever becomes a feedback, approval or rejection file.
   Jira trust compares account ids, never display names.

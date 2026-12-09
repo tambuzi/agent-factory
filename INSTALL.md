@@ -88,7 +88,7 @@ by all jobs, keep `concurrency: 1` or make sure jobs don't trip over each other'
   by default; turn it on while the team is learning to trust the factory.
 - `steer.untrusted`: what happens to a `/factory <feedback>` comment from someone who
   can't steer the job. `"triage"` (default) queues it as a numbered suggestion for the
-  read-only triage agent; a trusted person accepts a posted one with `/factory accept`.
+  triage agent (confined by `factory/bin/triage-guard`); a trusted person accepts a posted one with `/factory accept`.
   `"ignore"` only logs it and posts one notice per job.
 - `steer.max_suggestions` (default 5): the suggestions a job holds waiting (in triage or
   posted). Further untrusted feedback is ignored, with one notice, until some are handled.

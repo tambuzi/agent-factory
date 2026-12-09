@@ -880,6 +880,17 @@ def suggest(job: dict, c: dict) -> str:
 
 
 SUMMARY_CAP = 1000
+_INERT = re.compile(r"(https?://\S+|www\.\S+|@[\w-]+(?:/[\w.-]+)?|#\d+)", re.I)
+
+
+def inert(text: str) -> str:
+    """Agent text made safe to post: no HTML, and mentions, links and issue refs in code spans.
+
+    The triage agent writes it from an outsider's comment, so it must not make the factory
+    ping people, link pages, cross-reference issues or embed images.
+    """
+    text = text.replace("`", "'").replace("<", "&lt;").replace(">", "&gt;")
+    return _INERT.sub(lambda m: f"`{m.group(1)}`", text)
 
 
 def suggestion(job: dict, k) -> dict:
@@ -924,7 +935,8 @@ def accept(job: dict, k=None, sender: Optional[str] = None) -> str:
 def triaged(job: dict, k) -> str:
     """Publish the triage agent's suggestion-<k>.md: post a RELEVANT summary, or reply once.
 
-    Only the agent's summary and reason are posted, quoted; the comment's own text never is.
+    Only the agent's summary and reason are posted, quoted and made inert; the comment's own
+    text never is.
     Each suggestion is published once: it must still be waiting for triage.
     """
     x = suggestion(job, k)
@@ -933,9 +945,9 @@ def triaged(job: dict, k) -> str:
     verdict = first_line(path)
     require(verdict in ("RELEVANT", "NOT-RELEVANT"),
             f"{path.name} is missing or its first line isn't RELEVANT or NOT-RELEVANT")
-    reason = ((section(path, "Reason") or "").splitlines() or ["(no reason given)"])[0].strip()[:300]
+    reason = inert(((section(path, "Reason") or "").splitlines() or ["(no reason given)"])[0].strip()[:300])
     if verdict == "RELEVANT":
-        summary = (section(path, "Summary") or "")[:SUMMARY_CAP].strip()
+        summary = inert((section(path, "Summary") or "")[:SUMMARY_CAP].strip())[:SUMMARY_CAP].strip()
         require(summary, f"{path.name} has no `## Summary`")
         x["status"], x["summary"] = "posted", summary
         tell(job, f"### Factory: suggestion {x['k']} from {x['who']}\n\n"
@@ -946,7 +958,7 @@ def triaged(job: dict, k) -> str:
     else:
         x["status"] = "not-relevant"
         tell(job, f"### Factory: suggestion {x['k']} not taken up\n\n"
-                  f"The suggestion from {x['who']} wasn't taken up: {reason}")
+                  f"The suggestion from {x['who']} wasn't taken up. The factory's reason:\n\n{quote(reason)}")
     events.append(job["id"], "suggestion", k=x["k"], who=x["who"], outcome=x["status"])
     save(job)
     return f"{job['id']}: suggestion {x['k']} {x['status']}"

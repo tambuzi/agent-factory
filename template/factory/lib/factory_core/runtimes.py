@@ -112,9 +112,10 @@ def kiro_argv(role: str, prompt: str, model: Optional[str], resume: bool) -> Lis
 
 
 def invoke(role: str, prompt: str, *, job_folder: Path, cwd: Path, model: Optional[str] = None,
-           runtime: str = "claude", session_id: Optional[str] = None, resume: bool = False) -> Result:
+           runtime: str = "claude", session_id: Optional[str] = None, resume: bool = False,
+           env_extra: Optional[dict] = None) -> Result:
     """Run the agent to completion. The reply is its last line (agents reply with one line)."""
-    env = dict(os.environ, FACTORY_JOB_FOLDER=str(job_folder), FACTORY_ROLE=role)
+    env = dict(os.environ, FACTORY_JOB_FOLDER=str(job_folder), FACTORY_ROLE=role, **(env_extra or {}))
     fake = os.environ.get("FACTORY_FAKE_AGENT")
     if fake:
         res = run(shlex.split(fake) + [role, prompt], cwd=cwd, check=False, env=env, timeout=600)

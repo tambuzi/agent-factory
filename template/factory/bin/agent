@@ -141,7 +141,9 @@ def main(argv):
     runtime = runtime_for(role, job)
     worktree = Path(job["worktree"])
     # Kiro resumes "the last session in this directory", so worktree roles run from the worktree.
-    cwd = worktree if runtime == "kiro" and worktree.exists() else REPO
+    cwd = worktree if runtime == "kiro" and worktree.exists() and role != "triage" else REPO
+    # triage-guard reads which suggestion this run may write
+    env_extra = {"FACTORY_SUGGESTION": suggestion} if role == "triage" else None
     session = (job.get("sessions") or {}).get(role) or {}
     resume = role == "builder" and not fresh and session.get("runtime") == runtime and bool(session.get("id"))
     if runtime == "kiro" and role == "builder" and job["round"] > 1 and not fresh:
@@ -167,7 +169,8 @@ def main(argv):
     try:
         res = runtimes.invoke(role, prompt_for(job, role, note, suggestion), job_folder=JOBS / job["id"], cwd=cwd,
                               model=model, runtime=runtime,
-                              session_id=session.get("id") if resume else None, resume=resume)
+                              session_id=session.get("id") if resume else None, resume=resume,
+                              env_extra=env_extra)
         costs.append(record(job, role, res))
         resets = limit(res)
         if resets is None and res.exit_code == 0 and out_path and not written_since(out_path, started):
@@ -181,7 +184,8 @@ def main(argv):
                 nudge = (f"You finished without writing {out_path}. Write it now, in the format your "
                          f"instructions give (its first line must match `{pattern}`), then reply with that first line.")
                 res = runtimes.invoke(role, nudge, job_folder=JOBS / job["id"], cwd=cwd, model=model,
-                                      runtime=runtime, session_id=res.session_id, resume=True)
+                                      runtime=runtime, session_id=res.session_id, resume=True,
+                                      env_extra=env_extra)
                 costs.append(record(job, role, res))
                 resets = limit(res)
                 if resets is None and res.exit_code == 0 and not written_since(out_path, started):
