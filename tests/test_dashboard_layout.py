@@ -39,7 +39,10 @@ const MEASURE = `JSON.stringify({scroll: document.documentElement.scrollWidth, w
   totals: [...document.querySelectorAll(".totals > div")].map(d => {
     const r = d.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.width)]; }),
   banner: (b => b && !b.hidden && b.getBoundingClientRect().height > 0 ? b.textContent : null)(document.getElementById("outdated")),
-  cards: document.querySelectorAll(".card").length, tasks: document.querySelectorAll("#taskrows tr").length})`;
+  cards: document.querySelectorAll(".card").length,
+  badges: document.querySelectorAll(".card .subtask-badge").length,
+  subtasks: document.querySelectorAll("#dlg[open] .subtasks li").length,
+  tasks: document.querySelectorAll("#taskrows tr").length})`;
 sock.onopen = async () => {
   const {result: {targetId}} = await send("Target.createTarget", {url: "about:blank"});
   const {result: {sessionId: s}} = await send("Target.attachToTarget", {targetId, flatten: true});
@@ -188,7 +191,15 @@ def test_nothing_overflows_at_phone_width(project):
         pytest.skip("needs headless Chrome and node with WebSocket")
     long_word = "Supercalifragilisticexpialidocious" * 3
     project.add_issue(1, title=f"Make the importer faster for {long_word} customer files")
-    ready_job(project, 1)
+    job_id = ready_job(project, 1)
+    # a current sub-task with a long unbroken title: the card's badge and the dialog's list must wrap
+    path = project.root / "factory" / "jobs" / job_id / "job.json"
+    job = json.loads(path.read_text())
+    job["subtask"], job["subtasks"] = 2, [
+        {"n": 1, "title": f"Add {long_word}", "status": "done", "commits": ["a" * 40, "b" * 40], "rounds": 1,
+         "round_limit": 3},
+        {"n": 2, "title": long_word * 2, "status": "in-progress", "commits": [], "rounds": 2, "round_limit": 3}]
+    path.write_text(json.dumps(job))
     project.add_issue(2, title=f"Queued task with a long title {long_word} that is not started yet")
     started = start_chrome(browser)
     if started is None:
@@ -206,6 +217,7 @@ def test_nothing_overflows_at_phone_width(project):
     for width, views in found.items():
         board, dialog = views["board"], views["dialog"]
         assert board["cards"] >= 1 and board["tasks"] >= 1, (width, board)
+        assert board["badges"] == 1 and dialog["subtasks"] == 2, (width, board["badges"], dialog["subtasks"])
         for name, view in (("board", board), ("dialog", dialog)):
             assert view["scroll"] <= view["width"] == int(width), (width, name, view)
             assert not view["over"], (width, name, view["over"])

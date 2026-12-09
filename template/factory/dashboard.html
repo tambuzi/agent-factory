@@ -122,6 +122,7 @@
               color: var(--muted); }
   .stage { background: var(--surface-2); border-radius: var(--radius-pill); padding: 0 var(--space-2);
            font-size: var(--text-xs); font-weight: 600; color: var(--ink); }
+  .subtask-badge { min-width: 0; max-width: 100%; }
   .card .title { font-size: var(--text-md); font-weight: 600; margin: var(--space-1) 0 var(--space-2); }
   .meta { display: flex; gap: var(--space-1) var(--space-3); flex-wrap: wrap; font-size: var(--text-sm); color: var(--muted);
           margin-top: var(--space-2); }
@@ -184,6 +185,11 @@
   .flow .exits { margin-top: var(--space-2); }
   .flow .loops { margin: var(--space-2) 0 0; padding: 0; list-style: none; font-size: var(--text-sm); color: var(--muted); }
   .flow .loops li { border: 0; background: none; padding: 0; }
+  .flow ol.subtasks { display: grid; gap: var(--space-1); margin-bottom: var(--space-2); }
+  .flow .subtasks li { min-width: 0; }
+  .flow .sub-done { border-color: var(--done); color: var(--done); }
+  .flow .sub-in-progress { border-color: var(--running); color: var(--running); }
+  .flow .sub-todo { color: var(--muted); border-style: dashed; }
   .actions { display: grid; gap: var(--space-2); background: var(--waiting-tint); }
   .actions[hidden] { display: none; }
   .actions h3.label { color: var(--waiting); }
@@ -364,7 +370,7 @@ function card(job) {
   const cls = r ? " is-running" : WAITING.includes(job.stage) ? " is-waiting" : "";
   return `<article class="card${cls}" data-id="${esc(job.id)}" tabindex="0">
     <div class="card-top">${link(job.issue_url, job.issue, "src")}<span class="stage">${esc(job.stage)}</span>
-      ${job.round ? `<span>round ${esc(job.round)}/${esc(job.round_limit)}</span>` : ""}</div>
+      ${job.round ? `<span>round ${esc(job.round)}/${esc(job.round_limit)}</span>` : ""}${subtaskBadge(job)}</div>
     <div class="title">${esc(job.title)}</div>
     ${stepBar(flow)}
     ${r ? `<div class="live"><span class="dot"></span><strong>${esc(runnerName(r))}</strong> · ${timer(r.since)}</div>` : ""}
@@ -720,6 +726,26 @@ function stepBar(flow) {
     return `<li class="st-${e(s.state)}${i === cur ? " current" : ""}" data-step="${e(s.id)}" title="${text}" aria-label="${text}"></li>`;
   }).join("")}</ol>`;
 }
+// sub-tasks: the card's badge for the current one and the dialog's list; titles are task text, always escaped
+const SUBTASK_TEXT = {done: "done", "in-progress": "in progress", todo: "to do"};
+const subEsc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+function subtaskBadge(job) {
+  const list = job.subtasks || [];
+  const st = job.subtask == null ? null : list.find(s => s.n === job.subtask);
+  if (!st) return "";
+  return `<span class="subtask-badge">${subEsc(`sub-task ${st.n}/${list.length}`)} · ${subEsc(st.title)}</span>`;
+}
+function subtaskList(job) {
+  const list = job.subtasks || [];
+  if (!list.length) return "";
+  return `<ol class="subtasks">${list.map(s => {
+    const status = SUBTASK_TEXT[s.status] ? s.status : "todo";
+    const commits = (s.commits || []).map(c => `<code>${subEsc(String(c).slice(0, 7))}</code>`).join(" ");
+    return `<li class="sub-${status}"><span class="sub-title">${subEsc(`${s.n}. ${s.title}`)}</span>`
+      + ` <small>${subEsc(`${SUBTASK_TEXT[status]} · ${s.rounds === 1 ? "round" : "rounds"} ${s.rounds}/${s.round_limit}`)}`
+      + `${commits ? ` · ${commits}` : ""}</small></li>`;
+  }).join("")}</ol>`;
+}
 // ---- flow:end
 
 // ---- job files rendered as markdown: escape everything first, then add markup (no DOM, fetch or globals) ----
@@ -812,13 +838,14 @@ function renderMarkdown(text) {
 }
 // ---- markdown:end
 
-function renderFlow(f) {
+function renderFlow(f, job) {
   const item = s => `<li class="st-${esc(s.state)}">${esc(s.label)}`
     + (s.detail ? ` <small>${esc(s.detail)}</small>` : "") + ` <small>· ${esc(STATE_TEXT[s.state] || s.state)}</small></li>`;
   const loops = f.rounds.filter(r => r.outcome !== "current").map(r =>
     `<li>↺ ${esc(`round ${r.n}: ${r.outcome} → round ${r.n + 1}`)}</li>`).join("");
   document.getElementById("dlg-flow").innerHTML =
     `<p class="muted round-line">${f.round ? esc(`round ${f.round} of ${f.roundLimit}`) : "no build round yet"}</p>`
+    + subtaskList(job)
     + `<ol>${f.steps.map(item).join("")}</ol>`
     + (f.exits.length ? `<ol class="exits">${f.exits.map(item).join("")}</ol>` : "")
     + (loops ? `<ul class="loops">${loops}</ul>` : "");
@@ -880,10 +907,10 @@ function renderLive() {
   renderActions(job);
   renderTimeline(LIVE.events);
   const f = deriveFlow(job, LIVE.events, {specApproval: SPEC_APPROVAL, now: Date.now()});
-  const key = JSON.stringify(f);
+  const key = JSON.stringify([f, job.subtasks || []]);
   if (key === LIVE.flow) return;  // unchanged: keep the running animations going
   LIVE.flow = key;
-  renderFlow(f);
+  renderFlow(f, job);
   renderNow(f);
 }
 function scheduleLive() {
