@@ -87,6 +87,7 @@ task (gh / jira / local / cmd, labeled or queued)
 | Per-job event log, `job event`, dialog timeline, loopback Host on GET | Done |
 | Dashboard flow view and live updates | Done |
 | Dashboard redesign: header totals, step bars, readable job detail, light/dark | Done |
+| Acceptance tests with evidence: `qa_review.acceptance` runs the spec's criteria as qa-review UACs in the gate, saves the HTML/PDF report and a per-UAC table in `checks.md` and the ready/needs-human comment | Done |
 
 ## Next, for the team
 

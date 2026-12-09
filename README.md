@@ -28,7 +28,9 @@ every job that needed correcting teaches the next one.
    task (with `spec_approval` on, a human approves it first). **Build** implements them
    in its own worktree and opens a draft PR linked to the task.
 4. **Gate**, a script, runs your checks, refuses changes to the factory's own files,
-   and asks qa-review for a verdict. A failure goes straight back to Build.
+   and asks qa-review for a verdict. With `integrations.qa_review.acceptance` on, it
+   also runs the spec's criteria as qa-review acceptance tests (UACs) against the app
+   and saves the HTML/PDF evidence. A failure goes straight back to Build.
 5. **Review** runs the routed lenses in parallel (code, security, UX, UI, and a QA
    breaker), starting from qa-review's packet. Any CHANGES start another round.
 6. **Approve** merges what it's sure of (or marks it ready for you) and escalates the
@@ -80,8 +82,8 @@ resume a job another started. Mix runtimes per role in `config.json`:
 | job create | repo map in `context.md` | memory, rules and lessons in `context.md` | |
 | intake | `search_semantic`, `callers` to size the change | `knowledge_search` for business rules | |
 | spec | real files, blast radius, `notes_for` | lessons become requirements | Gherkin criteria for its UAC tools |
-| build | navigation, `callers` before signature changes | lessons in context | `qa_run(level="quick")` inner loop |
-| gate | indexes the worktree | | verdict is part of PASS/FAIL; report + packet saved |
+| build | navigation, `callers` before signature changes | lessons in context | `qa_run(level="quick")` inner loop; with `acceptance` on, `qa-review uac save` + `uac tests` turn the spec's Gherkin into UAC tests |
+| gate | indexes the worktree | | verdict is part of PASS/FAIL; report + packet saved; with `acceptance` on, `qa-review uac run` must be ACCEPTED and its report goes to the round folder and the PR |
 | review | `callers` / `callees` for blast radius and taint | lessons in the packet | packet is every reviewer's starting point; reviewer-qa is the breaker |
 | learn | `annotate` gotchas on symbols | `memory_add` project lessons (org → inbox) | |
 
@@ -144,7 +146,7 @@ template/                         copied into a project
   factory/serve.sh                starts the app from a job's worktree for qa-review e2e/API tests
   factory/roles/*.md              ONE source per agent, rendered for both runtimes
   factory/bin/job                 the only writer of job.json; refuses illegal moves
-  factory/bin/gate                checks.sh + protected paths + qa-review → round-N/checks.md
+  factory/bin/gate                checks.sh + protected paths + qa-review (+ acceptance tests) → round-N/checks.md
   factory/bin/route               risk + surfaces → reviewers, models, runtimes
   factory/bin/agent               run one agent headless on its runtime
   factory/bin/run                 the headless orchestrator

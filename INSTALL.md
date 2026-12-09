@@ -91,6 +91,12 @@ by all jobs, keep `concurrency: 1` or make sure jobs don't trip over each other'
   has Playwright or an OpenAPI spec and qa-review should run them. For `full`, set
   `host` to `"local"` (the gate serves the branch with `factory/serve.sh`) or to a
   fixed preview URL. Keep `auto_merge: false` until the user asks.
+- `integrations.qa_review.acceptance`: `false` (default). `true` makes the builder
+  turn the spec's Gherkin into qa-review UACs with Playwright tests, and the gate run
+  them (`qa-review uac run`) and pass only when they are ACCEPTED, with the HTML/PDF
+  report saved in the round folder and summarised on the PR. It needs Node with
+  `@playwright/test` in the project, and `host` set to `"local"` (with a real
+  `factory/serve.sh`) or to a URL; with no host the gate fails.
 - `protected_paths`: keep the factory entries. Add a path only when no job should ever
   change it. Don't add tests.
 - `ports.base`: move it if the project already uses ports 5100–5199.
