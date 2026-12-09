@@ -78,6 +78,27 @@ def _with_stderr(res) -> str:
     return res.stdout or ""
 
 
+# Every role hook (render.HOOKS) as a headless Claude settings entry: hook name ->
+# (event, matcher or None, command, timeout in seconds or None). Commands are absolute
+# paths into the main checkout's factory/bin, so they work from any cwd.
+HEADLESS_HOOKS = {
+    # the checks take minutes; a hook that times out would never nudge
+    "stop-gate": ("Stop", None, shlex.quote(str(BIN / "gate")) + " --hook", 1800),
+    "triage-guard": ("PreToolUse", "*", shlex.quote(str(BIN / "triage-guard")), None),
+}
+
+
+def headless_hook(name: str) -> dict:
+    """The `hooks` settings entry that runs role hook `name` in a `claude -p` run."""
+    event, matcher, command, timeout = HEADLESS_HOOKS[name]
+    hook = {"type": "command", "command": command}
+    if timeout:
+        hook["timeout"] = timeout
+    entry = {"matcher": matcher} if matcher else {}
+    entry["hooks"] = [hook]
+    return {event: [entry]}
+
+
 def claude_argv(role: str, prompt: str, model: Optional[str], session_id: Optional[str],
                 resume: bool) -> List[str]:
     s = _settings("claude")
@@ -89,10 +110,14 @@ def claude_argv(role: str, prompt: str, model: Optional[str], session_id: Option
             "--output-format", "json",
             "--permission-mode", s.get("permission_mode", "acceptEdits"),
             "--allowedTools", *tools]
-    if "triage-guard" in roles[role].hooks:
+    hooks = {}
+    for name in roles[role].hooks:
+        for event, entries in headless_hook(name).items():
+            hooks.setdefault(event, []).extend(entries)
+    if hooks:
         # `claude -p --agent` ignores hooks in the agent's frontmatter; --settings hooks always run
-        guard = {"type": "command", "command": shlex.quote(str(BIN / "triage-guard"))}
-        argv += ["--settings", json.dumps({"hooks": {"PreToolUse": [{"matcher": "*", "hooks": [guard]}]}})]
+        argv += ["--settings", json.dumps({"hooks": hooks})]
+    if "triage-guard" in roles[role].hooks:
         # its output is posted publicly: keep the host's user-level CLAUDE.md, hooks and context out
         argv += ["--setting-sources", "project"]
     if model:
