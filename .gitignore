@@ -2,3 +2,16 @@ __pycache__/
 *.pyc
 .pytest_cache/
 .DS_Store
+
+# >>> agenticOS (managed) >>>
+.aos/
+.claude/settings.local.json
+.claude/skills/aos-feature/
+.claude/skills/aos-memory/
+.claude/skills/aos-onboard-project/
+.kiro/hooks/aos.json
+.kiro/steering/aos.md
+.kiro/skills/aos-feature/
+.kiro/skills/aos-memory/
+.kiro/skills/aos-onboard-project/
+# <<< agenticOS (managed) <<<
