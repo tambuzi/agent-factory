@@ -8,7 +8,10 @@ Usage:
 <role> is intake, spec-writer, builder, reviewer-<r>, approver or learner. The prompt
 is the job header plus what the role needs this round (round, port, PR); --note adds
 the orchestrator's message (what this build round is for). The builder resumes its
-last session unless --fresh. Prints the agent's one-line reply; exit 1 if it failed.
+last session unless --fresh. Prints the first line of the role's file when the agent wrote
+it in this call (its verdict), else the agent's one-line reply; exit 1 if it failed.
+Exit 3 and `limit reached (resets <when>)` when the account hit a usage or rate limit:
+stop the run and resume it later.
 
 The /factory skill in Claude Code spawns Claude roles as subagents and uses this only
 for roles routed to Kiro; `factory/bin/run` uses it for every role.
@@ -25,7 +28,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 
 from factory_core import events, runtimes  # noqa: E402
-from factory_core.common import BIN, JOBS, REPO, Refused, job_header, port_for, runtime_for  # noqa: E402
+from factory_core.common import (BIN, JOBS, REPO, Refused, first_line, job_header, port_for,  # noqa: E402
+                                 runtime_for)
 from factory_core.render import load_roles  # noqa: E402
 
 PORT_OFFSET = {"builder": 0, "reviewer-ux": 1, "reviewer-ui": 2, "reviewer-qa": 3}
@@ -141,12 +145,17 @@ def main(argv):
                       round=job["round"], reply=reply, seconds=int(time.time() - started),
                       cost_usd=sum(known) if known else None, exit=code)
 
+    def limit(res):
+        """The reset time ("" if none) when the run stopped on an account limit; a written file means no limit."""
+        return None if written_since(out_path, started) else runtimes.limit_reached(res.text)
+
     try:
         res = runtimes.invoke(role, prompt_for(job, role, note), job_folder=JOBS / job["id"], cwd=cwd,
                               model=model, runtime=runtime,
                               session_id=session.get("id") if resume else None, resume=resume)
         costs.append(record(job, role, res))
-        if res.exit_code == 0 and out_path and not written_since(out_path, started):
+        resets = limit(res)
+        if resets is None and res.exit_code == 0 and out_path and not written_since(out_path, started):
             body = salvage(res.text, pattern)
             if body:
                 out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -159,7 +168,8 @@ def main(argv):
                 res = runtimes.invoke(role, nudge, job_folder=JOBS / job["id"], cwd=cwd, model=model,
                                       runtime=runtime, session_id=res.session_id, resume=True)
                 costs.append(record(job, role, res))
-                if res.exit_code == 0 and not written_since(out_path, started):
+                resets = limit(res)
+                if resets is None and res.exit_code == 0 and not written_since(out_path, started):
                     body = salvage(res.text, pattern)
                     if body:
                         out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -167,12 +177,19 @@ def main(argv):
     except Refused as e:
         finish(str(e), 2)
         die(str(e))
+    if resets is not None:
+        reply = res.reply or f"(no reply; exit {res.exit_code})"
+        events.append(job["id"], "limit", role=role, round=job["round"], runtime=runtime, resets=resets, reply=reply)
+        finish(reply, 3, res)
+        print(f"limit reached (resets {resets})" if resets else "limit reached")
+        sys.exit(3)
     if out_path and not written_since(out_path, started) and res.exit_code == 0:
         print(f"agent: {role} did not write {out_path.name}", file=sys.stderr)
     reply = res.reply or f"(no reply; exit {res.exit_code})"
     code = 0 if res.exit_code == 0 else 1
     finish(reply, code, res)
-    print(reply)
+    written = first_line(out_path) if written_since(out_path, started) else None
+    print(written or reply)  # the run log shows the verdict, not whatever the reply ended with
     sys.exit(code)
 
 

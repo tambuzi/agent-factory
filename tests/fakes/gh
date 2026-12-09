@@ -3,6 +3,7 @@
 
 import json
 import os
+import re
 import sys
 
 STATE = os.environ["FAKE_GH_STATE"]
@@ -97,10 +98,15 @@ def main(a):
             print(p["merge_error"], file=sys.stderr)
             save(s)
             sys.exit(1)
+        pin = opt(a, "--match-head-commit")
+        if pin and p.get("headRefOid") and p["headRefOid"] != pin:
+            print("Head branch was modified. Review and try the merge again.", file=sys.stderr)
+            save(s)
+            sys.exit(1)
         p["state"] = "MERGED"
-        for word in (p.get("body") or "").split():
-            if word.startswith("#") and word[1:].isdigit() and word[1:] in s["issues"]:
-                s["issues"][word[1:]]["state"] = "CLOSED"
+        for n in re.findall(r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+#(\d+)", p.get("body") or "", re.I):
+            if n in s["issues"]:
+                s["issues"][n]["state"] = "CLOSED"
     elif a[:2] == ["pr", "close"]:
         s["prs"][a[2]]["state"] = "CLOSED"
     else:

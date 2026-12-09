@@ -21,7 +21,8 @@ every job that needed correcting teaches the next one.
 1. **A task arrives** from any source and lands in one queue. The factory writes `issue.md`
    (the task, quoted as data) and `context.md` (team memory and lessons from agenticOS,
    a code map from graphskill).
-2. **Intake** (Opus) decides: build it (maybe rescoped), ask the author a question on
+2. **Intake** (Opus) decides: build it (maybe rescoped: the PR then says `Part of`, and
+   what was left out is posted on the task, which stays open), ask the author a question on
    the task, or reject it. It rates risk and surfaces, and a script **routes** the
    reviewers, their models and each role's runtime.
 3. **Spec** writes testable acceptance criteria, checked by a script and posted on the
@@ -41,7 +42,7 @@ every job that needed correcting teaches the next one.
 
 | Source | Key | How a task gets in | Where the factory answers |
 |---|---|---|---|
-| GitHub issues | `gh:12` | label an issue `factory` | issue comments + labels; the PR says `Closes #12` |
+| GitHub issues | `gh:12` | label an issue `factory` | issue comments + labels; the PR says `Closes #12` (`Part of #12` when rescoped) |
 | Jira | `jira:KG-123` | label a ticket `factory` (matching `sources.jira.jql`) | ticket comments, labels and transitions; PR title starts `KG-123:` |
 | Local inbox | `local:<slug>` | `factory/bin/job submit`, the dashboard's **New task** form, `--kiro-spec <name>`, or a file in `factory/inbox/` | `factory/inbox/.state/` |
 | Anything else | `cmd:<ref>` | your script's `list` (Linear, Trello, a Slack bot...) | your script's `comment` / `mark` |
@@ -122,6 +123,10 @@ factory/bin/render [--check]           roles → .claude/agents + .kiro/agents
 You approve by merging the PR. With `auto_merge: false` (the default) an approved job
 waits in `ready` with the PR labeled `factory:approved`; merge it on GitHub, with
 `factory/bin/job merge-pr <task>`, or with **Merge PR** in the dashboard's job dialog.
+The factory's merges are pinned to the commit the merge gate passed (`approved_sha`):
+if the branch moved after approval, GitHub refuses and the job stays `ready`.
+If an agent hits a usage or rate limit, `factory/bin/run` stops the whole run, exits 3
+and prints the `factory/bin/run --task <key>` command that resumes it.
 The dialog also approves a spec, sends feedback and rejects a waiting job; each button
 runs the matching `factory/bin/job` command.
 

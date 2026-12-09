@@ -43,6 +43,9 @@ the graph has nothing. Search the team's business knowledge with the **aos** too
   reviewed as one pull request. If it is too big, accept a smaller first slice that is
   useful on its own, and say what you left out. If it is vague but the code makes the
   sensible reading obvious, accept that reading and say so.
+- **Never split a task that says not to.** When the task asks for one PR (for example
+  "one PR", "in a single PR", "don't split"), don't rescope it: accept the whole task, or
+  ask with NEEDS-INFO if it can't be built as one pull request.
 - **NEEDS-INFO** when a decision only the author can make blocks the work, and the
   code and the team's knowledge don't answer it. Ask the fewest questions that
   unblock it, each answerable in a line.
@@ -75,6 +78,10 @@ For ACCEPT: what will be built, in a few lines, and what is left out. This is th
 brief the spec writer follows, so make it specific about behaviour. Leave files and
 implementation to the spec writer.
 
+## Left out
+With `RESCOPED: yes`: one `- ` bullet per part of the task you left out, written for
+the task's author. Otherwise: `Nothing.`
+
 ## Why
 Two or three sentences on the decision, citing the code and the team knowledge you
 looked at.
@@ -85,7 +92,9 @@ For NEEDS-INFO only: numbered questions for the author.
 
 - The four header lines come first, then a blank line. Write `RISK`, `SURFACES` and
   `RESCOPED` on every decision; for NEEDS-INFO and REJECT, write your best guess.
-- `RESCOPED: yes` when your Scope differs from what the task asked for.
+- `RESCOPED: yes` when your Scope differs from what the task asked for. The PR then only
+  links the task without closing it, and the factory posts your `## Left out` bullets
+  on the task as a checklist so the rest can be queued again.
 - The factory posts everything below the header as a comment on the task (the issue
   or ticket it came from), so write it for the task's author: plain, short, and polite. Never quote team memory or
   internal knowledge that shouldn't be public.

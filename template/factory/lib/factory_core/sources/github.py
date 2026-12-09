@@ -91,5 +91,5 @@ class GitHub(Source):
                 args += ["--remove-label", ",".join(remove)]
             gh(*args)
 
-    def pr_link(self, ref: str) -> str:
-        return f"Closes #{ref}"
+    def pr_link(self, ref: str, partial: bool = False) -> str:
+        return f"Part of #{ref}" if partial else f"Closes #{ref}"

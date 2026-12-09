@@ -559,6 +559,7 @@ function eventLabel(e) {
     case "spec-approved": return esc(`spec approved by ${e.sender}`);
     case "rejected-by": return esc(`rejected by ${e.sender}`);
     case "notify": return esc(`notify ${e.stage}: ${e.result}`);
+    case "limit": return esc(`${e.role} hit a usage limit` + (e.resets ? ` · resets ${e.resets}` : ""));
   }
   const rest = Object.entries(e).filter(([k]) => !["at", "type", "job"].includes(k))
     .map(([k, v]) => `${k}: ${typeof v === "object" ? JSON.stringify(v) : v}`);

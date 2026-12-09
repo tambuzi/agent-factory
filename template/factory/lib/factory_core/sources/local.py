@@ -81,7 +81,7 @@ class Local(Source):
         st["state"] = state
         self._save(ref, st)
 
-    def pr_link(self, ref: str) -> str:
+    def pr_link(self, ref: str, partial: bool = False) -> str:
         return f"Factory task: local:{ref}"
 
     def submit(self, title: str, body: str, slug: str = "") -> str:

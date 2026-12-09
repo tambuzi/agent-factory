@@ -48,7 +48,7 @@ intake (opus)      → ACCEPT (maybe rescoped) | NEEDS-INFO | REJECT, posted on 
 route (script)     → reviewers + models + runtime per role, from config.json
 worktree           → factory/<job-id> from origin/<base>, indexed by graphskill
 spec-writer        → spec.md (criteria as a list and as Gherkin)
-builder            → commits; the first push opens a draft PR "Closes #<n>"
+builder            → commits; the first push opens a draft PR "Closes #<n>" ("Part of #<n>" if rescoped)
 gate (script)      → checks.sh + protected paths + qa-review (+ acceptance UACs when on); FAIL → builder, no reviewers
 reviewers (routed) → parallel, WAIT FOR ALL, start from qa-packet.md; CHANGES → builder
 approver           → APPROVE: sync, gate again, merge (auto_merge) or mark ready for a human
@@ -98,8 +98,12 @@ before routing, intake uses config.json `runtime`).
   reply="<its one-line reply>"`. `job event` takes no lock, so it never waits on a merge.
 - **kiro**: run `factory/bin/agent <id> <role> [--note "<message>"]` with Bash in the
   background (`run_in_background`). It builds the same prompt, runs Kiro headless,
-  records cost, and prints the agent's one-line reply when it exits. It records its own
-  `agent-start` and `agent-finish` events.
+  records cost, and when it exits prints the first line of the role's file when the agent
+  wrote it (its verdict: `VERDICT: PASS`, `STATUS: READY`...), else its one-line reply.
+  It records its own `agent-start` and `agent-finish` events. **Exit 3** and `limit
+  reached (resets <when>)` mean the account hit a usage or rate limit: start no other
+  agent, stop the whole run, and tell the user to resume later with
+  `factory/bin/run --task <task>` (the job resumes from the same stage).
 
 Agents reply with one line. While agents run, don't poll and don't wait: end your turn
 with a one-line status; you are notified when each finishes.
@@ -242,8 +246,10 @@ feature, ask.
 - **Rejecting a waiting job**: `factory/bin/job reject <n>` with their reason on stdin.
   It posts the reason, removes the labels, closes the PR, and moves the job to Done.
 - **Merging a ready job's PR**, only when the user asks: `factory/bin/job merge-pr <n>`.
-  It merges with `merge_method`, deletes the branch and moves the job to merged. If
-  GitHub refuses, it prints why and the job stays `ready`; tell the user the reason.
+  It merges only the approved commit (`--match-head-commit <approved_sha>`) with
+  `merge_method`, deletes the branch and moves the job to merged. If GitHub refuses (for
+  example because the branch moved after approval), it prints why and the job stays
+  `ready`; tell the user the reason.
 - **Steering from the task or PR**: users (and their trusted teammates) can also
   comment `/factory approve`, `/factory reject <reason>` or `/factory <feedback>` on a
   waiting job's task or, on GitHub, its PR. The next `factory/bin/job queue` acts on it.

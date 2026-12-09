@@ -102,7 +102,7 @@ class Jira(Source):
         return TaskData(f"jira:{t['key']}", t["title"], t.get("body") or "", reporter, t.get("url") or "",
                         t.get("status_category") != "done", self.labels["queue"] in (t.get("labels") or []), comments)
 
-    def pr_link(self, ref: str) -> str:
+    def pr_link(self, ref: str, partial: bool = False) -> str:
         return f"Jira: {ref}" + (f" ({self.site}/browse/{ref})" if self.site else "")
 
     def pr_title_prefix(self, ref: str) -> str:

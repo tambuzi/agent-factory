@@ -79,7 +79,7 @@ def test_merge_pr_merges_a_ready_job(project):
     assert job["stage"] == "merged"
     gh = project.gh_state()
     assert gh["prs"][str(pr)]["state"] == "MERGED"
-    assert ["pr", "merge", str(pr), "--squash"] in gh["calls"]
+    assert ["pr", "merge", str(pr), "--squash", "--match-head-commit", job["approved_sha"]] in gh["calls"]
     assert not (project.root / ".worktrees" / job_id).exists()
     remote = subprocess.run(["git", "ls-remote", "--heads", "origin", job["branch"]], cwd=project.root,
                             capture_output=True, text=True).stdout
