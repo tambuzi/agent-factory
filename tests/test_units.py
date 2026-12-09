@@ -191,8 +191,8 @@ def test_gate_serves_the_worktree_for_qa_review_full(project, tmp_path):
     job_id = project.jobs()[0]
     d = project.root / "factory" / "jobs" / job_id
     checks = (d / "round-1" / "checks.md").read_text()
-    port = 5100 + 10 * int(job_id.split("-")[0]) + 5
-    assert checks.startswith("GATE: PASS"), checks + (d / "round-1" / "serve.log").read_text()
+    port = project.serve_port(job_id)
+    assert checks.startswith("GATE: PASS"), checks + project.serve_log(job_id)
     assert f"http://127.0.0.1:{port} said job {job_id}" in checks
     import socket
     with socket.socket() as s:
@@ -203,9 +203,10 @@ def test_gate_fails_when_the_local_app_doesnt_start(project, tmp_path):
     serve_project(project, tmp_path, "#!/usr/bin/env bash\necho boom >&2\nexit 3\n")
     project.add_issue(1)
     project.bin("run", "--issue", "1", check=False)
-    d = project.root / "factory" / "jobs" / project.jobs()[0]
+    job_id = project.jobs()[0]
+    d = project.root / "factory" / "jobs" / job_id
     checks = (d / "round-1" / "checks.md").read_text()
-    assert checks.startswith("GATE: FAIL") and "serve.sh exited with 3" in checks
+    assert checks.startswith("GATE: FAIL") and "serve.sh exited with 3" in checks, checks + project.serve_log(job_id)
     assert "boom" in (d / "round-1" / "serve.log").read_text()
 
 
@@ -303,7 +304,8 @@ def job_at_ready(project):
     project.bin("run", "--issue", "1")
     job_id = project.jobs()[0]
     d = project.root / "factory" / "jobs" / job_id
-    assert project.job(job_id)["stage"] == "ready", "\n".join(p.read_text() for p in sorted(d.rglob("*checks.md")))
+    assert project.job(job_id)["stage"] == "ready", (
+        "\n".join(p.read_text() for p in sorted(d.rglob("*checks.md"))) + project.serve_log(job_id))
     return job_id, d
 
 
@@ -340,10 +342,10 @@ def test_acceptance_all_passed_reaches_ready_with_evidence(project, tmp_path):
     job_id, d = job_at_ready(project)
     r1 = d / "round-1"
     checks = (r1 / "checks.md").read_text()
-    assert checks.startswith("GATE: PASS") and "\nQA: pass\nUAC: ACCEPTED\n" in checks
+    assert checks.startswith("GATE: PASS") and "\nQA: pass\nUAC: ACCEPTED\n" in checks, checks + project.serve_log(job_id)
     assert "## Acceptance tests (UAC)" in checks and "| UAC | Criterion | Status | Reason |" in checks
     assert "| UAC-1 | the file exists | passed |" in checks
-    port = 5100 + 10 * int(job_id.split("-")[0]) + 5
+    port = project.serve_port(job_id)
     assert f"on http://127.0.0.1:{port}" in (r1 / "uac-report.html").read_text(), "run against the served app"
     assert (r1 / "uac-report.pdf").exists()
     result = json.loads((r1 / "uac.json").read_text())
