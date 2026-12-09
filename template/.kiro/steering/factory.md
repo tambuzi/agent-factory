@@ -105,6 +105,8 @@ Everything goes through the scripts:
   branch moved after approval), it prints why and the job stays `ready`.
 - **The dashboard** (`factory/bin/dashboard`) has the same actions in its job dialog:
   approve spec, send feedback, reject, merge PR. Each runs the `factory/bin/job` command.
+  When the page shows "The dashboard server is out of date", the factory was updated
+  while the server ran: tell the user to restart `factory/bin/dashboard`.
 - **What happened, step by step**: every job has `factory/jobs/<id>/events.jsonl`, one
   JSON line per event (stage changes, agent runs, gate results, comments, notify),
   written by the scripts. `factory/bin/agent` and `factory/bin/gate` record their own

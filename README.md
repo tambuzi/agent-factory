@@ -129,6 +129,9 @@ waits in `ready` with the PR labeled `factory:approved`; merge it on GitHub, wit
 `factory/bin/job merge-pr <task>`, or with **Merge PR** in the dashboard's job dialog.
 The factory's merges are pinned to the commit the merge gate passed (`approved_sha`):
 if the branch moved after approval, GitHub refuses and the job stays `ready`.
+After updating the factory, restart `factory/bin/dashboard`: a server started before the
+update runs the old code. The page warns with a banner ("The dashboard server is out of
+date") when it wasn't restarted, and a job action that fails shows its error in the dialog.
 If an agent hits a usage or rate limit, `factory/bin/run` stops the whole run, exits 3
 and prints the `factory/bin/run --task <key>` command that resumes it.
 The dialog also approves a spec, sends feedback and rejects a waiting job; each button

@@ -153,6 +153,8 @@ approve → learn, one PR per issue. State is in `factory/jobs/` (gitignored);
 Agents: edit `factory/roles/`, then `factory/bin/render`. Web view and new tasks:
 `factory/bin/dashboard`, then http://127.0.0.1:8765/. Its job dialog approves a spec,
 sends feedback, rejects a waiting job and merges a ready job's PR (`job merge-pr`).
+Restart `factory/bin/dashboard` after updating the factory; the page warns when it
+wasn't (the server's code differs from the code on disk).
 
 Each job works in its own git worktree at `.worktrees/<job-id>` (gitignored). Tools
 run from the repo root that don't read `.gitignore` must exclude `.worktrees/`.
