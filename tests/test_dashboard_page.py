@@ -1,4 +1,5 @@
-"""The dashboard page itself: renderMarkdown() run under node, and the contrast of its two palettes."""
+"""The dashboard page itself: renderMarkdown() and serverOutdated() run under node, and the contrast of its
+two palettes."""
 
 import json
 import re
@@ -75,6 +76,23 @@ def test_markdown_handles_odd_input():
     assert out[1] == "<pre><code>never closed</code></pre>"
     assert "<table" not in out[2]
     assert all("<script" not in o and "\u0000" not in o for o in out)
+
+
+def test_server_outdated_compares_the_versions():
+    if shutil.which("node") is None:
+        pytest.skip("node isn't installed")
+    html = PAGE.read_text()
+    begin, end = "// ---- version:begin", "// ---- version:end"
+    assert html.count(begin) == 1 and html.count(end) == 1
+    cases = [{"version": "abc123abc123", "disk_version": "abc123abc123"},
+             {"version": "abc123abc123", "disk_version": "def456def456"},
+             {"disk_version": "abc123abc123"},
+             {"version": "", "disk_version": ""}]
+    run = 'process.stdout.write(JSON.stringify(JSON.parse(require("fs").readFileSync(0, "utf8")).map(serverOutdated)));'
+    res = subprocess.run(["node", "-e", html[html.index(begin):html.index(end)] + run], input=json.dumps(cases),
+                         capture_output=True, text=True, timeout=30)
+    assert res.returncode == 0, res.stderr
+    assert json.loads(res.stdout) == [False, True, True, True]
 
 
 # ---- the palettes: WCAG AA (4.5:1) for every text colour on both backgrounds, light and dark ----

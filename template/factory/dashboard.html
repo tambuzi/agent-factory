@@ -61,6 +61,10 @@
   .totals .t-running dd { color: var(--running); }
   .totals .t-waiting dd { color: var(--waiting); }
   .totals .t-done dd { color: var(--done); }
+  .outdated { max-width: var(--content-max); margin: var(--space-3) auto 0; padding: var(--space-2) var(--space-4);
+              background: var(--surface); color: var(--ink); border: 1px solid var(--fail);
+              border-left: 4px solid var(--fail); border-radius: var(--radius-md); font-weight: 600; }
+  .outdated[hidden] { display: none; }
   .status-line { max-width: var(--content-max); margin: 0 auto; padding: 0 var(--space-4) var(--space-3);
                  color: var(--muted); font-size: var(--text-sm); }
 
@@ -187,6 +191,7 @@
   .actions .btns { display: flex; gap: var(--space-2); flex-wrap: wrap; }
   .actions-msg { margin: 0; padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--line);
                  white-space: pre-wrap; }
+  .actions-msg.error { color: var(--fail); border-left: 4px solid var(--fail); }
   .timeline ol { list-style: none; margin: 0; padding: 0; max-height: var(--timeline-max); overflow-y: auto;
                  font-size: var(--text-sm); }
   .timeline li { display: grid; grid-template-columns: var(--time-col) minmax(0, 1fr); gap: var(--space-2);
@@ -239,6 +244,7 @@
     .tasks td::before { content: attr(data-label); color: var(--muted); font: var(--text-xs) var(--font-sans); }
     .tasks td[colspan] { display: block; }
     .tasks td[colspan]::before { content: none; }
+    .outdated { margin-left: var(--space-3); margin-right: var(--space-3); }
     .panel, main#board, .status-line { padding-left: var(--space-3); padding-right: var(--space-3); }
     dialog, #newtask { width: 100%; height: 100%; max-width: 100%; max-height: 100%; margin: 0; border: 0;
                        border-radius: 0; }
@@ -250,6 +256,7 @@
 </style>
 </head>
 <body>
+<div class="outdated" id="outdated" role="alert" hidden>The dashboard server is out of date: restart <code>factory/bin/dashboard</code></div>
 <header class="top">
   <div class="brand"><h1>Agent Factory</h1><span class="repo" id="repo" hidden></span></div>
   <dl class="totals" aria-label="Totals">
@@ -415,6 +422,7 @@ async function load() {
     document.getElementById("status").textContent =
       `${Object.keys(JOBS).length} jobs · costs are API-equivalent · updated ${new Date().toLocaleTimeString()}`;
     if (dlg.open && SHOWN && LIVE.id === SHOWN) scheduleLive();
+    if (API) checkVersion();
   } catch (e) {
     document.getElementById("status").textContent = "No jobs yet. Serve the board with factory/bin/dashboard to see tasks and add new ones.";
   }
@@ -437,12 +445,27 @@ async function loadTasks() {
     document.getElementById("taskrows").innerHTML = `<tr><td colspan="5" class="error">${esc(e.message)}</td></tr>`;
   }
 }
+// ---- the server's code against the code on disk: a server started before an update runs old code ----
+// ---- version:begin
+function serverOutdated(info) {
+  const v = info && info.version;
+  return typeof v !== "string" || !v || v !== info.disk_version;
+}
+// ---- version:end
+function showOutdated(info) {
+  document.getElementById("outdated").hidden = !serverOutdated(info);
+}
+// a failed re-check leaves the banner as it is
+async function checkVersion() {
+  try { showOutdated(await getJSON("api/info")); } catch (e) { /* keep the banner as it is */ }
+}
 async function initApi() {
   try {
-    const r = await fetch("api/info");
+    const r = await fetch("api/info?t=" + Date.now());
     if (!r.ok) return;
     const info = await r.json();
     API = true;
+    showOutdated(info);
     SPEC_APPROVAL = info.spec_approval === true;
     if (typeof info.repo === "string" && info.repo) {
       const repo = document.getElementById("repo");
@@ -499,10 +522,13 @@ function renderActions(job) {
   btns.onclick = e => { const b = e.target.closest("button"); if (b) act(job, list[Number(b.dataset.i)]); };
   document.getElementById("dlg-text").hidden = !list.some(a => a[2]);
 }
-function say(text) {
+// the message under the action buttons; an error keeps the error style and role="alert"
+function say(text, error) {
   const msg = document.getElementById("dlg-msg");
   msg.textContent = text;
   msg.hidden = !text;
+  msg.classList.toggle("error", !!error);
+  if (error) msg.setAttribute("role", "alert"); else msg.removeAttribute("role");
 }
 async function act(job, [label, action, needsText, ask]) {
   if (BUSY) return;
@@ -522,10 +548,15 @@ async function act(job, [label, action, needsText, ask]) {
       headers: {"Content-Type": "application/json", "X-Factory": "1"},
       body: JSON.stringify(needsText ? {text} : {})});
     const data = await r.json().catch(() => ({}));
-    say(r.ok ? (data.output || "Done.") : `${label} refused: ${data.error || r.status}`);
-    if (r.ok) area.value = "";
+    if (r.ok) {
+      say(data.output || "Done.");
+      area.value = "";
+    } else {
+      const error = data && typeof data.error === "string" && data.error ? data.error : `HTTP ${r.status}`;
+      say(`${label} failed: ${error}`, true);
+    }
   } catch (e) {
-    say(`${label} failed: ${e.message}`);
+    say(`${label} failed: ${e.message}`, true);
   }
   BUSY = false;
   await load();
@@ -912,7 +943,7 @@ function startLive(id) {
 }
 
 const dlg = document.getElementById("dlg");
-dlg.addEventListener("close", () => { SHOWN = null; stopLive(); });
+dlg.addEventListener("close", () => { SHOWN = null; say(""); stopLive(); });
 let CURRENT_FILE = "issue.md";
 async function show(id, file) {
   const job = JOBS[id];
