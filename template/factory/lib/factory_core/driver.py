@@ -18,7 +18,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import List, Optional, Tuple
 
-from .common import BIN, CONFIG, JOBS, WAITING, TERMINAL, first_line, header
+from .common import BIN, CONFIG, JOBS, WAITING, TERMINAL, current_subtask, first_line, header
 
 LOCK = threading.Lock()
 LEARN_STAGES = {"merged", "ready", "needs-human", "rejected"}
@@ -88,6 +88,14 @@ def build_note(job: dict) -> str:
     if n > 1 and first_line(prev / "checks.md") == "GATE: FAIL":
         return (f"The gate failed: read round-{n - 1}/checks.md and checks.log, fix it, push, "
                 f"and update build.md for round {n}.")
+    st = current_subtask(job)
+    if st and st["rounds"] == 1:
+        k, total = st["n"], len(job["subtasks"])
+        note = (f"Build sub-task {k} of {total}: {st['title']}. Its scope and criteria are item {k} under "
+                "## Sub-tasks in spec.md; build only that, commit and push, and update build.md.")
+        if k > 1 and first_line(prev / "checks.md") == "GATE: PASS":
+            note = f"Sub-task {k - 1} passed the gate in round {n - 1}. " + note
+        return note
     if n > 1:
         return (f"Round {n - 1} reviews are in round-{n - 1}/. Address every VERDICT: CHANGES, push, "
                 f"and update build.md for round {n}.")
@@ -203,7 +211,9 @@ def drive(job_id: str) -> str:
             code, out = sh("gate", job_id)
             say(f"{job_id}: {out}")
             if code == 0:
-                must("job", "advance", job_id, "review")
+                st = current_subtask(job_json(job_id))
+                more = st is not None and st["n"] < len(job["subtasks"])
+                must("job", "advance", job_id, "build" if more else "review")
             elif code == 1:
                 back_to_build(job_id)
             else:

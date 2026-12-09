@@ -27,13 +27,17 @@ every job that needed correcting teaches the next one.
    reviewers, their models and each role's runtime.
 3. **Spec** writes testable acceptance criteria, checked by a script and posted on the
    task (with `spec_approval` on, a human approves it first). **Build** implements them
-   in its own worktree and opens a draft PR linked to the task.
+   in its own worktree and opens a draft PR linked to the task. A big task's spec can
+   split the work under `## Sub-tasks`: an ordered list the builder builds one item at a
+   time on the same PR, with the gate after each one.
 4. **Gate**, a script, runs your checks, refuses changes to the factory's own files,
    and asks qa-review for a verdict. With `integrations.qa_review.acceptance` on, it
    also runs the spec's criteria as qa-review acceptance tests (UACs) against the app
-   and saves the HTML/PDF evidence. A failure goes straight back to Build.
+   and saves the HTML/PDF evidence. A failure goes straight back to Build. With
+   Sub-tasks, a pass goes back to Build for the next sub-task until the last one passes.
 5. **Review** runs the routed lenses in parallel (code, security, UX, UI, and a QA
-   breaker), starting from qa-review's packet. Any CHANGES start another round.
+   breaker), starting from qa-review's packet, once for the whole PR. Any CHANGES
+   start another round.
 6. **Approve** merges what it's sure of (or marks it ready for you) and escalates the
    rest with a specific question. **Learn** turns the job's corrections into lessons
    for the next one.

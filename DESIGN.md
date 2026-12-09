@@ -68,6 +68,40 @@ waiting for a human merge when `auto_merge` is off; `spec-review` is a spec wait
 for a human's approval when `spec_approval` is on. The legal moves are `TRANSITIONS`
 in `factory_core/jobs.py`.
 
+**Sub-tasks: build → gate per step, then one review.** When spec.md has a valid
+`## Sub-tasks` section, the job loops `build → gate → build → gate …` once per sub-task,
+in order, on one branch and one PR, and goes to `review` only after the last sub-task's
+gate passes. So `gate → build` has two meanings: after `GATE: FAIL` it retries the same
+step (as without sub-tasks); after `GATE: PASS` it starts the next sub-task, and is legal
+only while one remains. `gate → review` with sub-tasks is legal only after the last one
+passes; either wrong move is refused with the right one to make.
+
+The round rule counts per sub-task: each has its own `rounds` and `round_limit`
+(`max_rounds`), and when its gate fails in its last round only `gate → needs-human` is
+legal, with a `decision.md` naming the sub-task and round. `job["round"]` still counts
+every round across sub-tasks, so each step is a `round-<N>/` folder like any other. When
+the last sub-task passes, `round_limit` becomes `round + max_rounds - 1`, so the review
+phase gets the same `max_rounds` budget as a job without sub-tasks. Feedback on a
+`needs-human` job continues the first sub-task that isn't done, adding `max_rounds` to
+its `round_limit`; done sub-tasks keep their commits.
+
+`job.json` records them on the move into build (`spec → build`, `spec-review → build`):
+
+- `subtasks`: `[{"n", "title", "status", "commits", "rounds", "round_limit"}]`, with
+  `status` `todo`, `in-progress` or `done` and `commits` the full SHAs that belong to it;
+- `subtask`: the current sub-task's `n`, or null when there are none or all are done.
+
+A job without the section has `"subtasks": []` and `"subtask": null`; a job from before
+the fields has neither, and both take exactly the paths without sub-tasks. `build → gate`
+for a current sub-task also requires a commit no earlier sub-task recorded. A sub-task's
+commits are recorded when its gate passes: those on `origin/<base>..HEAD` that no earlier
+sub-task claimed. Commits from the review rounds belong to no sub-task.
+
+Sub-task titles come from spec.md, a file the factory's own spec writer wrote, and are
+only placed in prompts as text (`Sub-task <k> of <n>: <title>.` for the builder, a
+`Sub-tasks: 1 <title> (<short SHAs>); …` line for the reviewers and the approver); no
+script acts on them.
+
 ## Decisions
 
 **One role file, two runtimes.** Claude Code subagents and Kiro CLI agents describe the
@@ -208,8 +242,10 @@ or asks with NEEDS-INFO.
 
 **The spec is checked and shown before it is built.** Every later step judges against
 spec.md, so a malformed one wastes a whole round. `job advance` refuses a spec without
-its sections, numbered criteria or Gherkin, and the driver gives the spec writer one
-chance to fix it. Then the spec's summary, criteria and assumptions are posted on the
+its sections, numbered criteria or Gherkin, or with a malformed `## Sub-tasks` section
+(fewer than two items, numbers not 1..n in order, an item without a title, `Scope:` or
+`Criteria:`, a criterion number not in the acceptance criteria, or a criterion no
+sub-task covers), and the driver gives the spec writer one chance to fix it. Then the spec's summary, criteria and assumptions are posted on the
 task, so its author sees what will be built before the PR exists. With
 `spec_approval` on, the job also parks in `spec-review` until someone approves it
 (`job approve-spec`, or a `/factory approve` comment) or sends changes (`job feedback` → `spec-feedback-<k>.md` → the
@@ -286,7 +322,7 @@ line order breaks ties), `type` (`[a-z][a-z0-9-]*`) and `job`, plus fields per t
 
 | type | fields | written by |
 |---|---|---|
-| `stage` | `from`, `to`, `round` (after the change) | `jobs.advance`, once per successful transition |
+| `stage` | `from`, `to`, `round` (after the change); a `gate → build` after a PASS starts the next sub-task | `jobs.advance`, once per successful transition |
 | `agent-start` | `role`, `runtime`, `model`, `round` | `factory/bin/agent` before its first invoke; the skill with `job event` for subagents |
 | `agent-finish` | `role`, `runtime`, `model`, `round`, `reply`, `seconds`, `cost_usd` (sum of the call's invokes, or null), `exit` | `factory/bin/agent`, once per call (also on a refused runtime, `exit` 2); the skill with `job event` |
 | `gate-start` | `round`, `merge` | `factory/bin/gate` (not `--hook`) |

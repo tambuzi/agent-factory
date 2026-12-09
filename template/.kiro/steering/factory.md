@@ -43,6 +43,25 @@ Kiro agents are `factory-<role>` in `.kiro/agents/`, rendered from `factory/role
 MCP is synced by `factory-courier`, which the driver runs on its own; the `atlassian`
 server must be signed in in `.kiro/settings/mcp.json`.
 
+## Sub-tasks
+
+A big task's spec.md may split the work under `## Sub-tasks`: an ordered list where
+each item has a title, a `Scope:` and the `Criteria:` it covers. `job.json` then lists
+them in `subtasks` (status, commits, rounds) and the current one in `subtask`. The
+driver gives the same prompts as the `/factory` skill:
+
+- **build**: the builder prompt adds `Sub-task <k> of <n>: <title>.`, and a sub-task's
+  first round gets `Build sub-task <k> of <n>: <title>. Its scope and criteria are item
+  <k> under ## Sub-tasks in spec.md; build only that, commit and push, and update
+  build.md.`, preceded by `Sub-task <k-1> passed the gate in round <N-1>.` after a pass.
+- **gate**: PASS goes back to `build` for the next sub-task while sub-tasks remain,
+  and to `review` after the last one. FAIL retries the same sub-task, up to
+  `max_rounds` gate failures per sub-task, then `needs-human`.
+- **review** and **approve**: the whole PR, once. Their prompt adds
+  `Sub-tasks: 1 <title> (abc1234, def5678); 2 <title> (0123abc).`
+
+Feedback on a `needs-human` job continues the first sub-task that isn't done.
+
 ## Sending the factory a task
 
 - **From this chat**: write the task to the inbox, verbatim, then run it:

@@ -150,3 +150,24 @@ def job_header(job: dict) -> str:
     return (f"Job: {job['id']}. Job folder: {job_dir(job['id'])}/. Main checkout: {REPO}. "
             f"Worktree: {job['worktree']}. Branch: {job['branch']}. "
             f"Base: origin/{CONFIG.get('base_branch', 'main')}. Task: {job['issue']}.")
+
+
+def current_subtask(job: dict) -> Optional[dict]:
+    """The sub-task being built, or None (no sub-tasks, a job from before them, or all done)."""
+    k = job.get("subtask")
+    return next((s for s in job.get("subtasks") or [] if s["n"] == k), None) if k else None
+
+
+def subtask_line(job: dict) -> str:
+    """The builder prompt's `Sub-task <k> of <n>: <title>.` ("" when no sub-task is current).
+
+    Titles come from spec.md, a factory agent's file; they only ever become prompt text."""
+    st = current_subtask(job)
+    return f"Sub-task {st['n']} of {len(job['subtasks'])}: {st['title']}." if st else ""
+
+
+def subtasks_line(job: dict) -> str:
+    """The reviewer and approver prompt's list of sub-tasks and their commits ("" without sub-tasks)."""
+    items = [f"{s['n']} {s['title']} ({', '.join(c[:7] for c in s['commits']) or 'no commits yet'})"
+             for s in job.get("subtasks") or []]
+    return f"Sub-tasks: {'; '.join(items)}." if items else ""

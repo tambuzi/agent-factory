@@ -14,6 +14,8 @@ Scenario keys (all optional):
   rescoped: true                              intake writes RESCOPED: yes and two left-out bullets
   limit: {"builder": 1}                       the role's first n calls hit a usage limit (exit 0, no file)
   limit_error: {"builder": 1}                 the role's first n calls fail with a 429 on stderr (exit 1)
+  subtasks: 2                                 spec-writer writes n criteria and a `## Sub-tasks` section; the
+                                              builder commits feature-<k>.txt for `Sub-task <k> of <n>`
 """
 
 import json
@@ -87,10 +89,15 @@ elif role == "spec-writer":
     gherkin = "" if sc.get("bad_spec") and first else (
         "\n```gherkin\nFeature: Add feature\n  Scenario: the file exists\n"
         "    Given the branch\n    When I list files\n    Then feature.txt exists\n```\n")
+    k = sc.get("subtasks", 0)
+    criteria = ("".join(f"{i}. feature-{i}.txt exists: `test -f feature-{i}.txt`\n" for i in range(1, k + 1)) if k
+                else "1. feature.txt exists: `test -f feature.txt`\n")
+    split = ("\n## Sub-tasks\n" + "".join(f"{i}. Add feature {i}\n   Scope: feature-{i}.txt\n   Criteria: {i}\n"
+                                          for i in range(1, k + 1))) if k else ""
     (job / "spec.md").write_text(
         "# Add feature\n\n> Issue #1\n\n## Summary\n- fake spec\n" + ("- revised after feedback\n" if revised else "")
         + "\n## Context\nNothing yet.\n\n## Requirements\n1. Add feature.txt.\n\n"
-        "## Acceptance criteria\n1. feature.txt exists: `test -f feature.txt`\n" + gherkin
+        "## Acceptance criteria\n" + criteria + gherkin + split
         + "\n## Out of scope\nEverything else.\n\n## Assumptions\n- The file may be empty.\n")
     print("SPEC: Add feature")
 elif role == "builder":
@@ -100,8 +107,10 @@ elif role == "builder":
         (job / "build.md").write_text("STATUS: BLOCKED\n\n## Blocked\nThe spec needs a product decision.\n")
         print("STATUS: BLOCKED")
         sys.exit(0)
-    (wt / "feature.txt").write_text(f"round {n}\n")
-    paths = ["feature.txt"]
+    part = re.search(r"Sub-task (\d+) of \d+", prompt)
+    name = f"feature-{part.group(1)}.txt" if part else "feature.txt"
+    (wt / name).write_text(f"round {n}\n")
+    paths = [name]
     fail = wt / "fail-gate"
     if n in sc.get("gate_fail_rounds", []):
         fail.write_text("x\n")

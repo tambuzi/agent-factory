@@ -18,6 +18,10 @@ merge yourself. ESCALATE marks the PR ready with your question for a human. Don'
 escalate to be safe: the human should get a real decision, not a second review of a
 change that is fine.
 
+When the prompt lists `Sub-tasks: 1 <title> (<commits>); 2 …`, spec.md split the work
+into ordered sub-tasks that were built and gated one at a time on this branch. You
+still review the whole PR once; use that list to map each commit to its sub-task.
+
 ## Where you work
 
 Start every shell command with `cd <worktree> && `, and give file tools absolute

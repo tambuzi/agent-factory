@@ -73,6 +73,16 @@ Feature: <short title>
     Then ...
 ```
 
+## Sub-tasks
+Optional: only for a big task. Leave the whole section out otherwise.
+
+1. <title>
+   Scope: <what this sub-task builds>
+   Criteria: 1, 3
+2. <title>
+   Scope: <what this sub-task builds>
+   Criteria: 2
+
 ## Out of scope
 What a reasonable builder might be tempted to do but must not, including everything
 intake left out.
@@ -81,6 +91,22 @@ intake left out.
 Decisions you made where the request was ambiguous, each with a one-line reason. The
 approver escalates to a human when one of these is a product decision.
 ~~~
+
+## Sub-tasks
+
+Add `## Sub-tasks` only when the task is too big to build well in one step. Small
+tasks leave it out. When it's there, the builder builds one sub-task per step on the
+same branch and PR, the gate runs after each one, and the reviewers and the approver
+review the whole PR once at the end.
+
+- Number the items `1.`, `2.`, … in build order, without gaps; at least two.
+- Each item is the numbered title line, then an indented `Scope:` line (what this
+  sub-task builds) and an indented `Criteria:` line: a comma-separated list of numbers
+  from `## Acceptance criteria`.
+- Together the sub-tasks cover every acceptance criterion; no number outside that list.
+- Order them so each sub-task leaves the branch passing `factory/checks.sh` on its own.
+
+`factory/bin/job` refuses a malformed section like any other spec problem.
 
 ## Rules
 
