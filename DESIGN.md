@@ -388,7 +388,7 @@ both backgrounds, which `tests/test_dashboard_page.py` checks. Only running thin
 animate, and `prefers-reduced-motion` turns that off. At phone width (360 to 390 px) nothing may
 overflow the viewport: cards and chips wrap, the totals form a 2x2 grid and the task rows
 stack as small cards; `tests/test_dashboard_layout.py` checks it in headless Chrome when
-Chrome and node are installed.
+Chrome and node are installed and Chrome starts, and skips otherwise.
 
 **Job files are data on the page too.** The detail view renders the job's markdown files
 (task text, agent output, reviews) with `renderMarkdown(text)`, a small pure function
