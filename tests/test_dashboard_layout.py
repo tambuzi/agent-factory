@@ -3,7 +3,7 @@
 The rule: at 360 to 390 px wide, the board, its cards and chips, the tasks-across-sources
 panel and the open job dialog all fit inside the viewport (no horizontal scroll, no element
 past its right edge), and the header totals sit in a 2x2 grid. Skips when Chrome or a node
-with WebSocket isn't installed."""
+with WebSocket isn't installed, or when Chrome doesn't open its debugging port in 2 attempts."""
 
 import json
 import os
@@ -80,6 +80,55 @@ def node_with_websocket():
     return None
 
 
+def stop(proc):
+    proc.terminate()
+    try:
+        proc.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.wait()
+
+
+def start_chrome(browser, attempts=2, wait=25):
+    """Launch headless Chrome and return (process, webSocketDebuggerUrl, profile directory), or None
+    when no attempt opens the debugging port within `wait` seconds. Each attempt gets a fresh port
+    and profile; a failed attempt's process is stopped and its profile removed."""
+    for _ in range(attempts):
+        port, profile = free_port(), tempfile.mkdtemp()
+        proc = subprocess.Popen([browser, "--headless=new", "--no-first-run", "--no-sandbox", "--disable-gpu",
+                                 f"--remote-debugging-port={port}", f"--user-data-dir={profile}", "about:blank"],
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        up = False
+        try:
+            deadline = time.monotonic() + wait
+            while time.monotonic() < deadline:
+                try:
+                    with urllib.request.urlopen(f"http://127.0.0.1:{port}/json/version", timeout=1) as r:
+                        ws = json.loads(r.read())["webSocketDebuggerUrl"]
+                    up = True
+                    return proc, ws, profile
+                except (OSError, ValueError, KeyError):
+                    time.sleep(0.1)
+        finally:
+            if not up:
+                stop(proc)
+                shutil.rmtree(profile, ignore_errors=True)
+    return None
+
+
+def test_start_chrome_gives_up_after_two_attempts(tmp_path):
+    pids = tmp_path / "pids"
+    fake = tmp_path / "fake-chrome"
+    fake.write_text(f"#!/bin/sh\necho $$ >> '{pids}'\nexec sleep 600\n")
+    fake.chmod(0o755)
+    assert start_chrome(str(fake), wait=1) is None
+    launched = [int(p) for p in pids.read_text().split()]
+    assert len(launched) == 2, launched
+    for pid in launched:
+        with pytest.raises(ProcessLookupError):
+            os.kill(pid, 0)
+
+
 def test_nothing_overflows_at_phone_width(project):
     browser, node = chrome(), node_with_websocket()
     if not browser or not node:
@@ -88,29 +137,18 @@ def test_nothing_overflows_at_phone_width(project):
     project.add_issue(1, title=f"Make the importer faster for {long_word} customer files")
     ready_job(project, 1)
     project.add_issue(2, title=f"Queued task with a long title {long_word} that is not started yet")
-    port = free_port()
-    profile = tempfile.mkdtemp()
-    proc = subprocess.Popen([browser, "--headless=new", "--no-first-run", "--no-sandbox", "--disable-gpu",
-                             f"--remote-debugging-port={port}", f"--user-data-dir={profile}", "about:blank"],
-                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    started = start_chrome(browser)
+    if started is None:
+        pytest.skip("Chrome didn't open its debugging port after 2 attempts")
+    proc, ws, profile = started
     try:
-        ws = None
-        for _ in range(100):
-            try:
-                with urllib.request.urlopen(f"http://127.0.0.1:{port}/json/version", timeout=1) as r:
-                    ws = json.loads(r.read())["webSocketDebuggerUrl"]
-                break
-            except OSError:
-                time.sleep(0.1)
-        assert ws, "Chrome didn't open its debugging port"
         with dashboard(project) as base:
             res = subprocess.run([*node, "-e", CHECK, ws, base + "/", json.dumps([360, 375, 390])],
                                  capture_output=True, text=True, timeout=120)
         assert res.returncode == 0, res.stderr
         found = json.loads(res.stdout)
     finally:
-        proc.terminate()
-        proc.wait()
+        stop(proc)
         shutil.rmtree(profile, ignore_errors=True)
     for width, views in found.items():
         board, dialog = views["board"], views["dialog"]
