@@ -2,6 +2,7 @@
 
 import json
 
+from conftest import KIT
 from test_subtasks import job_dir
 
 MARKER = "<!-- factory -->"
@@ -151,3 +152,19 @@ def test_an_untrusted_title_stays_text(project):
         assert "](javascript:" not in text, text
     assert body.count(END) == 1 and body.rstrip().endswith(END), body
     assert body.rfind(END) > body.rfind(BEGIN) and body.count(BEGIN) == 1
+
+
+# ---- Criterion 9: the roles and docs describe it -----------------------------------
+
+
+def test_roles_and_docs_describe_sub_task_progress():
+    roles = KIT / "template" / "factory" / "roles"
+    for role in ("intake.md", "spec-writer.md"):
+        assert "Suggested sub-tasks" in (roles / role).read_text(), role
+    files = ["DESIGN.md", "README.md", "template/.claude/skills/factory/SKILL.md", "template/.kiro/steering/factory.md",
+             "template/factory/roles/builder.md"]
+    missing = [f for f in files if "factory:subtasks" not in (KIT / f).read_text()]
+    assert not missing, missing
+    rows = [line for line in (KIT / "docs" / "PLAN.md").read_text().splitlines()
+            if line.startswith("|") and "sub-task progress" in line.lower()]
+    assert rows and all(line.rstrip().endswith("| Done |") for line in rows), rows

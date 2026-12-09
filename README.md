@@ -29,7 +29,11 @@ every job that needed correcting teaches the next one.
    task (with `spec_approval` on, a human approves it first). **Build** implements them
    in its own worktree and opens a draft PR linked to the task. A big task's spec can
    split the work under `## Sub-tasks`: an ordered list the builder builds one item at a
-   time on the same PR, with the gate after each one.
+   time on the same PR, with the gate after each one. Intake suggests that split for a
+   task that fits one PR but not one build step. Progress shows in a marked
+   `factory:subtasks` section of the PR body, in a comment on the task each time a
+   sub-task passes the gate, and on the dashboard (the current sub-task on the job card,
+   the full list in the job dialog).
 4. **Gate**, a script, runs your checks, refuses changes to the factory's own files,
    and asks qa-review for a verdict. With `integrations.qa_review.acceptance` on, it
    also runs the spec's criteria as qa-review acceptance tests (UACs) against the app

@@ -94,7 +94,10 @@ approver escalates to a human when one of these is a product decision.
 
 ## Sub-tasks
 
-Add `## Sub-tasks` only when the task is too big to build well in one step. Small
+When intake's `## Scope` ends with `Suggested sub-tasks:`, turn that list into
+`## Sub-tasks`: adjust titles, scopes or order where the code calls for it, and map
+each acceptance criterion to the sub-task that builds it. Without a suggestion, add
+`## Sub-tasks` only when the task is too big to build well in one step. Small
 tasks leave it out. When it's there, the builder builds one sub-task per step on the
 same branch and PR, the gate runs after each one, and the reviewers and the approver
 review the whole PR once at the end.
