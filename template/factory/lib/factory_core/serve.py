@@ -37,9 +37,10 @@ def settings() -> dict:
 
 
 def wanted() -> bool:
-    """The gate starts the app when qa-review runs in full mode with host "local"."""
+    """The gate starts the app when qa-review runs in full mode or runs the acceptance
+    tests (`acceptance`), with host "local"."""
     qa = (CONFIG.get("integrations") or {}).get("qa_review") or {}
-    return qa.get("mode") == "full" and qa.get("host") == "local"
+    return (qa.get("mode") == "full" or qa.get("acceptance") is True) and qa.get("host") == "local"
 
 
 def script() -> Path:

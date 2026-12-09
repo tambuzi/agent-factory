@@ -196,3 +196,103 @@ def qa_run(worktree: Path, base: str, mode: Optional[str] = None,
 
     return QAResult(verdict, res.returncode == 0, run_id, reasons, text("report"), text("packet"),
                     f"qa-review {mode}: {verdict}")
+
+
+# ---- qa-review acceptance tests (UACs) ---------------------------------------
+# The spec's criteria are task text. The builder saves them as qa/uac/<job id>.feature;
+# the gate passes qa-review only the slug, the worktree and the host, as an argv list,
+# and every piece of UAC text it writes into Markdown goes through `uac_cell`.
+
+UAC_VERDICTS = {"pass": "ACCEPTED", "fail": "NOT ACCEPTED", "incomplete": "INCOMPLETE"}
+CELL_MAX = 160
+
+
+def acceptance() -> bool:
+    """config.json integrations.qa_review.acceptance: the gate runs the spec's UACs."""
+    return settings("qa_review").get("acceptance") is True
+
+
+def uac_cell(text, limit: int = CELL_MAX) -> str:
+    """UAC text made safe for one Markdown table cell (and a PR comment)."""
+    s = " ".join(str(text if text is not None else "").splitlines())
+    s = s[:limit - 1] + "…" if len(s) > limit else s
+    for a, b in (("&", "&amp;"), ("<", "&lt;"), (">", "&gt;"), ("`", "&#96;"), ("|", "\\|")):
+        s = s.replace(a, b)
+    return s
+
+
+class UACResult:
+    def __init__(self, verdict: str, reason: str = "", run_id: Optional[str] = None,
+                 uacs: Optional[List[dict]] = None, html: Optional[Path] = None, pdf: Optional[Path] = None):
+        self.verdict, self.reason, self.run_id = verdict, reason, run_id
+        self.uacs, self.html, self.pdf = uacs or [], html, pdf
+
+    def data(self) -> dict:
+        return {"verdict": self.verdict, "reason": self.reason, "run_id": self.run_id, "uacs": self.uacs}
+
+
+def _uac_rows(data: dict) -> List[dict]:
+    changed = {str(e.get("uac")) for e in data.get("changed_after_failing") or [] if isinstance(e, dict)}
+    rows = []
+    for u in data.get("uacs") or []:
+        status = str(u.get("status", ""))
+        if u.get("proposed") and status == "failed":
+            status = "not met"
+        if str(u.get("id")) in changed:
+            status = "changed after failing"
+        error = next((str(t.get("error")) for t in u.get("tests") or []
+                      if isinstance(t, dict) and t.get("error")), "")
+        reason = error.strip().splitlines()[0][:CELL_MAX] if error.strip() else ""
+        rows.append({"id": str(u.get("id", "")), "name": str(u.get("name", "")), "status": status, "reason": reason})
+    return rows
+
+
+def uac_run(worktree: Path, slug: str, host: str) -> UACResult:
+    """`qa-review uac run <slug> <worktree> --host <host>`: the committed UACs against the app."""
+    try:
+        if not available("qa_review"):
+            return UACResult("ERROR", "qa-review is not available")
+    except Refused as e:
+        return UACResult("ERROR", str(e))
+    argv = command("qa_review") + ["uac", "run", slug, str(worktree), "--host", host, "--format", "pdf,html"]
+    timeout = float(settings("qa_review").get("timeout_min", 30)) * 60
+    try:
+        res = run(argv, cwd=worktree, check=False, timeout=timeout)
+    except Refused as e:
+        return UACResult("ERROR", f"qa-review uac run could not run: {e}")
+    paths = {}
+    for line in res.stdout.splitlines():
+        kind, _, value = line.partition(": ")
+        if kind in ("html", "pdf") and value.strip():
+            paths[kind] = Path(value.strip())
+    tail = " ".join((res.stderr or res.stdout).strip().splitlines()[-3:])[:300]
+    if res.returncode == 2 or "html" not in paths:
+        return UACResult("ERROR", f"qa-review uac run failed (exit {res.returncode}): {tail}")
+    try:
+        data = json.loads((paths["html"].parent / "run.json").read_text())
+    except (OSError, ValueError) as e:
+        return UACResult("ERROR", f"qa-review uac run wrote no readable run.json: {e}")
+    verdict = UAC_VERDICTS.get(str(data.get("verdict")), "ERROR")
+    reasons = [] if verdict == "ACCEPTED" else [f"qa-review verdict {data.get('verdict')}"]
+    pdf = paths.get("pdf")
+    if not pdf or not pdf.exists():
+        pdf = None
+        note = next((ln[len("report: "):] for ln in (res.stderr or "").splitlines() if ln.startswith("report: ")),
+                    "qa-review produced no PDF")
+        reasons.append(note)
+    return UACResult(verdict, "; ".join(reasons), data.get("id"), _uac_rows(data), paths["html"], pdf)
+
+
+def uac_section(result: dict, files: List[str], heading: str = "## Acceptance tests (UAC)") -> str:
+    """The verdict, one escaped table row per UAC and the report files, as Markdown."""
+    verdict = uac_cell(result.get("verdict"), 40)
+    reason = uac_cell(result.get("reason"), 300)
+    out = [heading, "", f"Verdict: {verdict}" + (f". {reason}" if reason else ""), ""]
+    rows = result.get("uacs") or []
+    if rows:
+        out += ["| UAC | Criterion | Status | Reason |", "|---|---|---|---|"]
+        out += [f"| {uac_cell(u.get('id'), 40)} | {uac_cell(u.get('name'))} | {uac_cell(u.get('status'), 40)} "
+                f"| {uac_cell(u.get('reason'))} |" for u in rows]
+        out.append("")
+    out.append("Report: " + (", ".join(files) if files else "none saved."))
+    return "\n".join(out)

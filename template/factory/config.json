@@ -114,7 +114,8 @@
       "mode": "rules",
       "fail_on": "block",
       "host": null,
-      "timeout_min": 30
+      "timeout_min": 30,
+      "acceptance": false
     }
   },
   "serve": {

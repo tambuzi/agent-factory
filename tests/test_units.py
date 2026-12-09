@@ -234,3 +234,181 @@ for b in ["/factory approve", "  /factory Approve, looks good", "/factory reject
     assert out[7:] == ["('approve', '')", "('approve', 'looks good')", "('reject', '')",
                        "('reject', 'Not needed.')", "('feedback', 'Use tabs.\\nAnd spaces.')",
                        "('empty', '')", "None", "None"]
+
+
+FAKE_UAC_QA = """#!/usr/bin/env python3
+import json, sys
+from pathlib import Path
+a = sys.argv[1:]
+here = Path(__file__).parent
+with open(here / "calls.log", "a") as f:
+    f.write(json.dumps(a) + "\\n")
+if a[0] == "run":
+    print(json.dumps({"id": "r1", "verdict": "pass", "reasons": []}))
+    sys.exit(0)
+if a[:2] == ["uac", "run"]:
+    slug, wt = a[2], Path(a[3])
+    sc = json.loads((here / "uac-scenario.json").read_text())
+    runs = wt / ".qa-review"
+    runs.mkdir(exist_ok=True)
+    (runs / ".gitignore").write_text("*\\n")
+    out = runs / "uac" / slug / str(len(list(runs.glob("uac/*/*"))) + 1)
+    out.mkdir(parents=True)
+    html = out / f"uac-report-{slug}.html"
+    html.write_text("<html>UAC report for " + slug + " on " + a[a.index("--host") + 1] + "</html>")
+    (out / "run.json").write_text(json.dumps({"id": "u1", "verdict": sc["verdict"], "uacs": sc["uacs"],
+                                              "changed_after_failing": sc.get("changed", [])}))
+    print(sc["verdict"].upper())
+    print(f"html: {html}")
+    if sc.get("pdf", True):
+        (out / f"uac-report-{slug}.pdf").write_bytes(b"%PDF-1.4 fake")
+        print(f"pdf: {out / f'uac-report-{slug}.pdf'}")
+    else:
+        print("report: no browser to print the PDF", file=sys.stderr)
+    sys.exit(0 if sc["verdict"] == "pass" else 1)
+print("QA " + a[0].upper())
+"""
+
+PASSED = [{"id": "UAC-1", "name": "the file exists", "status": "passed", "proposed": False, "tests": []},
+          {"id": "UAC-2", "name": "the page loads", "status": "passed", "proposed": False, "tests": []}]
+
+
+def uac_project(project, tmp_path, acceptance, host="local", verdict="pass", uacs=PASSED, **scenario):
+    """A fake qa-review that also answers `uac run`, writing an HTML/PDF report and run.json."""
+    d = tmp_path / "tools"
+    d.mkdir(exist_ok=True)
+    (d / "qa-review").write_text(FAKE_UAC_QA)
+    (d / "qa-review").chmod(0o755)
+    (d / "uac-scenario.json").write_text(json.dumps(dict(scenario, verdict=verdict, uacs=uacs)))
+    cfg = json.loads((project.root / "factory" / "config.json").read_text())
+    cfg["integrations"]["qa_review"].update(enabled=True, command=str(d / "qa-review"), host=host)
+    if acceptance is not None:
+        cfg["integrations"]["qa_review"]["acceptance"] = acceptance
+    cfg["serve"].update(health="/", ready_timeout_sec=60)
+    project.config(integrations=cfg["integrations"], serve=cfg["serve"])
+    (project.root / "factory" / "serve.sh").write_text(
+        "#!/usr/bin/env bash\nexec python3 -u -c 'import os, http.server as h, socketserver as s; "
+        "s.TCPServer.allow_reuse_address = True; "
+        "s.TCPServer((\"127.0.0.1\", int(os.environ[\"PORT\"])), h.SimpleHTTPRequestHandler).serve_forever()'\n")
+    return d
+
+
+def uac_calls(tools):
+    log = tools / "calls.log"
+    return [json.loads(x) for x in log.read_text().splitlines()] if log.exists() else []
+
+
+def job_at_ready(project):
+    project.add_issue(1)
+    project.bin("run", "--issue", "1")
+    job_id = project.jobs()[0]
+    d = project.root / "factory" / "jobs" / job_id
+    assert project.job(job_id)["stage"] == "ready", "\n".join(p.read_text() for p in sorted(d.rglob("*checks.md")))
+    return job_id, d
+
+
+def gate_with(project, tmp_path, job_id, **kw):
+    """Turn the switch on for a job already at ready, then run its gate again."""
+    tools = uac_project(project, tmp_path, True, **kw)
+    res = project.bin("gate", job_id, check=False)
+    return res, (project.root / "factory" / "jobs" / job_id / "round-1" / "checks.md").read_text(), tools
+
+
+def test_template_config_has_acceptance_off():
+    cfg = json.loads((KIT / "template" / "factory" / "config.json").read_text())
+    assert cfg["integrations"]["qa_review"]["acceptance"] is False
+
+
+def test_acceptance_off_changes_nothing(project, tmp_path):
+    tools = uac_project(project, tmp_path, False)
+    job_id, d = job_at_ready(project)
+    checks = (d / "round-1" / "checks.md").read_text()
+    assert checks.startswith("GATE: PASS") and "UAC:" not in checks and "Acceptance tests (UAC)" not in checks
+    assert not list(d.rglob("uac*")) and not list(d.rglob("merge-uac*"))
+    calls = uac_calls(tools)
+    assert calls and not [c for c in calls if c[0] == "uac"]
+    gate = [json.loads(x) for x in (d / "events.jsonl").read_text().splitlines() if '"gate-result"' in x]
+    assert gate and all("uac" not in e for e in gate)
+    pr = project.gh_state()["prs"][str(project.job(job_id)["pr"])]
+    assert pr["comments"] and not any("Acceptance tests" in c["body"] for c in pr["comments"])
+
+
+def test_acceptance_all_passed_reaches_ready_with_evidence(project, tmp_path):
+    tools = uac_project(project, tmp_path, True)
+    out = project.bin("doctor", check=False).stdout
+    assert "ok    qa-review host checks: acceptance tests" in out and "serve.sh" in out
+    job_id, d = job_at_ready(project)
+    r1 = d / "round-1"
+    checks = (r1 / "checks.md").read_text()
+    assert checks.startswith("GATE: PASS") and "\nQA: pass\nUAC: ACCEPTED\n" in checks
+    assert "## Acceptance tests (UAC)" in checks and "| UAC | Criterion | Status | Reason |" in checks
+    assert "| UAC-1 | the file exists | passed |" in checks
+    port = 5100 + 10 * int(job_id.split("-")[0]) + 5
+    assert f"on http://127.0.0.1:{port}" in (r1 / "uac-report.html").read_text(), "run against the served app"
+    assert (r1 / "uac-report.pdf").exists()
+    result = json.loads((r1 / "uac.json").read_text())
+    assert result["verdict"] == "ACCEPTED" and result["run_id"] == "u1"
+    assert result["uacs"][0] == {"id": "UAC-1", "name": "the file exists", "status": "passed", "reason": ""}
+    for name in ("merge-uac-report.html", "merge-uac-report.pdf", "merge-uac.json", "merge-checks.md"):
+        assert (r1 / name).exists(), name
+    assert "UAC: ACCEPTED" in (r1 / "merge-checks.md").read_text()
+    uac = [c for c in uac_calls(tools) if c[0] == "uac"]
+    assert uac and all(c[:3] == ["uac", "run", job_id] and c[4:] == ["--host", f"http://127.0.0.1:{port}",
+                                                                      "--format", "pdf,html"] for c in uac)
+    gate = [json.loads(x) for x in (d / "events.jsonl").read_text().splitlines() if '"gate-result"' in x]
+    assert gate and all(e["uac"] == "ACCEPTED" for e in gate)
+    pr = project.gh_state()["prs"][str(project.job(job_id)["pr"])]
+    [ready] = [c["body"] for c in pr["comments"] if "### Factory: approved, ready to merge" in c["body"]]
+    assert "#### Acceptance tests" in ready and "| UAC-1 |" in ready and "| UAC-2 |" in ready
+    assert f"factory/jobs/{job_id}/round-1/merge-uac-report.html" in ready
+
+
+def test_acceptance_failed_uac_fails_the_gate(project, tmp_path):
+    job_id, d = job_at_ready(project)
+    uacs = [PASSED[0], {"id": "UAC-2", "name": "the page loads", "status": "failed", "proposed": False,
+                        "tests": [{"error": "Error: expected 200, got 500\n    at tests/uac/x.spec.ts:4"}]},
+            {"id": "UAC-3", "name": "a proposed one", "status": "failed", "proposed": True, "tests": []},
+            {"id": "UAC-4", "name": "edited", "status": "passed", "proposed": False, "tests": []}]
+    res, checks, _ = gate_with(project, tmp_path, job_id, host="http://127.0.0.1:9", verdict="fail", uacs=uacs,
+                               changed=[{"uac": "UAC-4", "kinds": ["criterion"]}], pdf=False)
+    assert res.returncode == 1 and "GATE: FAIL" in res.stdout and "acceptance tests NOT ACCEPTED" in res.stdout
+    assert checks.startswith("GATE: FAIL") and "UAC: NOT ACCEPTED" in checks
+    assert "| UAC-2 | the page loads | failed | Error: expected 200, got 500 |" in checks
+    assert "| UAC-3 | a proposed one | not met |" in checks
+    assert "| UAC-4 | edited | changed after failing |" in checks
+    r1 = d / "round-1"
+    assert not (r1 / "uac-report.pdf").exists() and (r1 / "uac-report.html").exists()
+    assert "no browser to print the PDF" in json.loads((r1 / "uac.json").read_text())["reason"]
+    last = [json.loads(x) for x in (d / "events.jsonl").read_text().splitlines() if '"gate-result"' in x][-1]
+    assert last["verdict"] == "FAIL" and last["uac"] == "NOT ACCEPTED"
+
+
+def test_acceptance_text_is_escaped_in_checks(project, tmp_path):
+    job_id, d = job_at_ready(project)
+    uacs = [{"id": "UAC-1", "name": "a | b <script>alert(1)</script>\nThen `x`", "status": "passed",
+             "proposed": False, "tests": []}, PASSED[1]]
+    res, checks, _ = gate_with(project, tmp_path, job_id, host="http://127.0.0.1:9", uacs=uacs)
+    assert res.returncode == 0, checks
+    rows = [line for line in checks.splitlines() if line.startswith("| UAC-")]
+    assert len(rows) == 2
+    assert rows[0] == "| UAC-1 | a \\| b &lt;script&gt;alert(1)&lt;/script&gt; Then &#96;x&#96; | passed |  |"
+    assert "<script>" not in checks
+
+
+def test_acceptance_needs_a_host(project, tmp_path):
+    job_id, d = job_at_ready(project)
+    res, checks, tools = gate_with(project, tmp_path, job_id, host=None)
+    assert res.returncode == 1 and checks.startswith("GATE: FAIL") and "UAC: ERROR" in checks
+    assert "acceptance tests need integrations.qa_review.host" in checks
+    assert not [c for c in uac_calls(tools) if c[0] == "uac"]
+
+
+def test_acceptance_needs_human_without_a_gate_says_so(project, tmp_path):
+    uac_project(project, tmp_path, True)
+    project.scene(blocked=True)
+    project.add_issue(1)
+    project.bin("run", "--issue", "1")
+    job = project.job(project.jobs()[0])
+    assert job["stage"] == "needs-human"
+    [body] = [c["body"] for c in project.gh_state()["issues"]["1"]["comments"] if "needs a human" in c["body"]]
+    assert "#### Acceptance tests\n\nThe acceptance tests didn't run in round 1." in body
