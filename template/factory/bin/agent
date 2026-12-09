@@ -3,9 +3,10 @@
 
 Usage:
   agent <job> <role> [--note TEXT] [--fresh]
+  agent <job> triage --suggestion K           triage suggestion K (writes suggestion-K.md)
   agent - courier --note "Source: jira."     sync a task source over MCP (no job)
 
-<role> is intake, spec-writer, builder, reviewer-<r>, approver or learner. The prompt
+<role> is intake, spec-writer, builder, reviewer-<r>, approver, learner or triage. The prompt
 is the job header plus what the role needs this round (round, port, PR); --note adds
 the orchestrator's message (what this build round is for). The builder resumes its
 last session unless --fresh. Prints the first line of the role's file when the agent wrote
@@ -54,7 +55,7 @@ def resolve(arg):
     return json.loads(p.read_text())
 
 
-def prompt_for(job, role, note):
+def prompt_for(job, role, note, suggestion=None):
     parts = [job_header(job)]
     n = job["round"]
     if role == "builder":
@@ -71,6 +72,9 @@ def prompt_for(job, role, note):
         parts.append(subtasks_line(job))
     elif role == "learner":
         parts.append(f"Retro: {JOBS / job['id'] / 'retro.md'}.")
+    elif role == "triage":
+        parts.append(f"Suggestion {suggestion}: read suggestion-{suggestion}-comment.md, "
+                     f"write suggestion-{suggestion}.md.")
     if note:
         parts.append(note)
     return " ".join(p for p in parts if p)
@@ -84,11 +88,14 @@ FIRST_LINE = {
     "approver": r"(APPROVE|ESCALATE)",
     "learner": r"LEARNED: \d+",
     "reviewer": r"VERDICT: (PASS|CHANGES)",
+    "triage": r"(RELEVANT|NOT-RELEVANT)",
 }
 
 
-def output_for(job, role):
+def output_for(job, role, suggestion=None):
     d = JOBS / job["id"]
+    if role == "triage":
+        return d / f"suggestion-{suggestion}.md", FIRST_LINE["triage"]
     if role.startswith("reviewer-"):
         return d / f"round-{job['round']}" / f"review-{role[len('reviewer-'):]}.md", FIRST_LINE["reviewer"]
     name = {"intake": "intake.md", "spec-writer": "spec.md", "builder": "build.md",
@@ -126,6 +133,9 @@ def main(argv):
         return courier(argv[1], note)
     job, role = resolve(argv[0]), argv[1]
     fresh = "--fresh" in argv
+    suggestion = argv[argv.index("--suggestion") + 1] if "--suggestion" in argv[:-1] else None
+    if role == "triage" and not (suggestion or "").isdigit():
+        die("triage needs --suggestion <k>")
     if role not in load_roles():
         die(f"no role {role!r} in factory/roles/")
     runtime = runtime_for(role, job)
@@ -136,7 +146,7 @@ def main(argv):
     resume = role == "builder" and not fresh and session.get("runtime") == runtime and bool(session.get("id"))
     if runtime == "kiro" and role == "builder" and job["round"] > 1 and not fresh:
         resume = True
-    out_path, pattern = output_for(job, role)
+    out_path, pattern = output_for(job, role, suggestion)
     model = model_for(job, role)
     events.append(job["id"], "agent-start", role=role, runtime=runtime, model=model, round=job["round"])
     started = time.time()
@@ -144,6 +154,8 @@ def main(argv):
 
     def finish(reply, code, res=None):
         known = [c for c in costs if c is not None]
+        if role == "triage":  # its reply may echo the outsider's comment: log only the verdict
+            reply = (first_line(out_path) if written_since(out_path, started) else None) or f"(exit {code})"
         events.append(job["id"], "agent-finish", role=role, runtime=runtime, model=(res and res.model) or model,
                       round=job["round"], reply=reply, seconds=int(time.time() - started),
                       cost_usd=sum(known) if known else None, exit=code)
@@ -153,7 +165,7 @@ def main(argv):
         return None if written_since(out_path, started) else runtimes.limit_reached(res.text)
 
     try:
-        res = runtimes.invoke(role, prompt_for(job, role, note), job_folder=JOBS / job["id"], cwd=cwd,
+        res = runtimes.invoke(role, prompt_for(job, role, note, suggestion), job_folder=JOBS / job["id"], cwd=cwd,
                               model=model, runtime=runtime,
                               session_id=session.get("id") if resume else None, resume=resume)
         costs.append(record(job, role, res))
@@ -182,7 +194,8 @@ def main(argv):
         die(str(e))
     if resets is not None:
         reply = res.reply or f"(no reply; exit {res.exit_code})"
-        events.append(job["id"], "limit", role=role, round=job["round"], runtime=runtime, resets=resets, reply=reply)
+        events.append(job["id"], "limit", role=role, round=job["round"], runtime=runtime, resets=resets,
+                      reply="(limit)" if role == "triage" else reply)
         finish(reply, 3, res)
         print(f"limit reached (resets {resets})" if resets else "limit reached")
         sys.exit(3)

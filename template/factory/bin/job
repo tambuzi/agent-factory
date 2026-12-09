@@ -12,6 +12,7 @@ Usage:
   job approve-spec <job> [--note T] spec-review → build
   job feedback <job>                spec-review → spec, or needs-human|ready → build, with your feedback (stdin)
   job reject <job>                  a waiting job → rejected, with your reason (stdin)
+  job triaged <job> <k>             publish suggestion k from the triage agent's suggestion-<k>.md
   job agents <job> <json>           record the routed agent set (called by factory/bin/route)
   job session <job> <role> <runtime> <id>   remember an agent session to resume (factory/bin/agent)
   job cost <job> <json>             append one headless agent run's cost (factory/bin/agent)
@@ -118,6 +119,8 @@ def main(argv):
             print(J.feedback(J.resolve(args[0]), sys.stdin.read()))
         elif cmd == "reject" and len(args) == 1:
             print(J.reject(J.resolve(args[0]), sys.stdin.read()))
+        elif cmd == "triaged" and len(args) == 2:
+            print(J.triaged(J.resolve(args[0]), args[1]))
         elif cmd == "agents" and len(args) == 2:
             J.set_agents(J.sync(J.resolve(args[0])), args[1])
         elif cmd == "session" and len(args) == 4:

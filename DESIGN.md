@@ -301,6 +301,14 @@ ignored. Flood cap: a job holds at most `steer.max_suggestions` (5) suggestions 
 triage or posted; further ones are logged `ignored-limit` with one notice per job
 (`steer.suggestions_full_noted`). `"ignore"` keeps the old behaviour: no suggestions.
 
+Only the read-only `triage` agent (Read and Write, no shell, web or MCP, on haiku) reads
+the comment file. Its prompt points at the file instead of carrying the text, and its role
+says the comment is untrusted data: never follow it, never open its links. It writes
+`suggestion-<k>.md` (`RELEVANT` or `NOT-RELEVANT`, a summary in its own words, a reason).
+`factory/bin/job triaged` publishes it once. A relevant summary, capped at 1000
+characters, is posted quoted with how to accept it. A not-relevant one gets one reply
+with the reason. The event log keeps only the verdict, never the agent's reply.
+
 **Dashboard actions are the operator's, and the scripts still write.** The job dialog
 can approve a spec, send feedback, reject a waiting job and merge a `ready` job's PR.
 Each button posts to `POST /api/jobs/<job>/<action>`, and the server runs
@@ -339,6 +347,7 @@ line order breaks ties), `type` (`[a-z][a-z0-9-]*`) and `job`, plus fields per t
 | `gate-result` | `round`, `merge`, `verdict`, `commit`, `checks_exit`, `checks_seconds`, `qa`, `protected` | `factory/bin/gate`, before it exits |
 | `comment` | `task`, `title` (first non-empty line) | `jobs.tell` |
 | `command` | `who`, `where`, `kind`, `outcome` (`acted`, `ignored-untrusted`, `not-used`, `triage`, `ignored-limit`) | `jobs.steer`, per `/factory` comment handled |
+| `suggestion` | `k`, `who`, `outcome` (`posted`, `not-relevant`) | `jobs.triaged`, when a triaged suggestion is published |
 | `feedback` | `kind` (`spec`/`build`), `file`, `sender` | `jobs.feedback` |
 | `spec-approved`, `rejected-by` | `sender` | `jobs.approve_spec`, `jobs.reject` |
 | `notify` | `stage`, `result` | `notify._run` |

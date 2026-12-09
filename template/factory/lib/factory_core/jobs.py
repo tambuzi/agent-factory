@@ -873,6 +873,46 @@ def suggest(job: dict, c: dict) -> str:
     return "triage"
 
 
+SUMMARY_CAP = 1000
+
+
+def suggestion(job: dict, k) -> dict:
+    found = [x for x in (job.get("steer") or {}).get("suggestions") or [] if str(x["k"]) == str(k)]
+    require(found, f"{job['id']} has no suggestion {k}")
+    return found[0]
+
+
+def triaged(job: dict, k) -> str:
+    """Publish the triage agent's suggestion-<k>.md: post a RELEVANT summary, or reply once.
+
+    Only the agent's summary and reason are posted, quoted; the comment's own text never is.
+    Each suggestion is published once: it must still be waiting for triage.
+    """
+    x = suggestion(job, k)
+    require(x["status"] == "triage", f"suggestion {x['k']} is {x['status']}, not waiting for triage")
+    path = job_dir(job["id"]) / f"suggestion-{x['k']}.md"
+    verdict = first_line(path)
+    require(verdict in ("RELEVANT", "NOT-RELEVANT"),
+            f"{path.name} is missing or its first line isn't RELEVANT or NOT-RELEVANT")
+    reason = ((section(path, "Reason") or "").splitlines() or ["(no reason given)"])[0].strip()[:300]
+    if verdict == "RELEVANT":
+        summary = (section(path, "Summary") or "")[:SUMMARY_CAP].strip()
+        require(summary, f"{path.name} has no `## Summary`")
+        x["status"], x["summary"] = "posted", summary
+        tell(job, f"### Factory: suggestion {x['k']} from {x['who']}\n\n"
+                  f"{x['who']} suggested a change on {x['where']}. The factory's summary:\n\n{quote(summary)}\n\n"
+                  f"It changes nothing until someone who can steer this job accepts it: "
+                  f"`/factory accept {x['k']}` (or `/factory accept` for the latest posted suggestion), "
+                  f"or `factory/bin/job accept {job['id']} {x['k']}`.")
+    else:
+        x["status"] = "not-relevant"
+        tell(job, f"### Factory: suggestion {x['k']} not taken up\n\n"
+                  f"The suggestion from {x['who']} wasn't taken up: {reason}")
+    events.append(job["id"], "suggestion", k=x["k"], who=x["who"], outcome=x["status"])
+    save(job)
+    return f"{job['id']}: suggestion {x['k']} {x['status']}"
+
+
 def steer(job: dict, can_start: bool) -> str:
     """Act on new `/factory` comments for a waiting job. Returns "acted", "hold" or "".
 
