@@ -2,7 +2,7 @@
 
 import json
 
-from test_steer import comment, job_folder, marked, permit, queue, spec_review_job
+from test_steer import comment, job_folder, marked, permit, queue, ready_job, spec_review_job
 
 SUMMARY = "Prefer consistent indentation in the generated file."  # the fake triage agent's
 
@@ -30,6 +30,14 @@ def queued_suggestion(project):
     permit(project, "mallory", "read")
     comment(project, "issue", 1, "mallory", "/factory Use tabs everywhere.")
     queue(project)
+    return job_id
+
+
+def posted_suggestion(project):
+    """queued_suggestion, triaged by the fake agent and posted."""
+    job_id = queued_suggestion(project)
+    project.bin("run", "--issue", "1")
+    assert suggestions(project, job_id)[0]["status"] == "posted"
     return job_id
 
 
@@ -204,10 +212,101 @@ def test_the_triage_agent_is_read_only(project):
 
 
 def test_no_comment_text_reaches_the_event_log(project):
-    job_id = queued_suggestion(project)
-    project.bin("run", "--issue", "1")
-    assert suggestions(project, job_id)[0]["status"] == "posted"
+    job_id = posted_suggestion(project)
+    comment(project, "issue", 1, "alice", "/factory accept 1")
+    queue(project)
+    assert suggestions(project, job_id)[0]["status"] == "accepted"
     text = (job_folder(project, job_id) / "events.jsonl").read_text()
     assert "Use tabs everywhere" not in text and SUMMARY not in text
     finish = [json.loads(line) for line in text.splitlines() if json.loads(line)["type"] == "agent-finish"]
     assert [e["reply"] for e in finish if e["role"] == "triage"] == ["RELEVANT"]
+
+
+def test_a_trusted_accept_on_spec_review_sends_spec_feedback(project):
+    job_id = posted_suggestion(project)
+    comment(project, "issue", 1, "alice", "/factory accept 1")
+    rows = queue(project)
+    assert ["resume", "gh:1", job_id, "spec"] == rows[0][:4]
+    text = (job_folder(project, job_id) / "spec-feedback-1.md").read_text()
+    assert SUMMARY in text and "a comment by @mallory on gh:1" in text
+    assert "Use tabs everywhere" not in text
+    assert "@alice in a comment on gh:1" in text
+    job = project.job(job_id)
+    assert job["stage"] == "spec" and job["steer"]["suggestions"][0]["status"] == "accepted"
+    acks = [b for b in marked(project) if "accepted by @alice" in b]
+    assert len(acks) == 1 and "suggestion 1" in acks[0]
+    events = [json.loads(line) for line in (job_folder(project, job_id) / "events.jsonl").read_text().splitlines()]
+    assert [e["outcome"] for e in events if e["type"] == "suggestion"] == ["posted", "accepted"]
+
+
+def test_a_trusted_accept_on_a_ready_job_starts_a_build_round(project):
+    job = ready_job(project)
+    permit(project, "mallory", "read")
+    comment(project, "issue", 1, "mallory", "/factory Use tabs everywhere.")
+    comment(project, "issue", 1, "mallory", "/factory Use spaces too.")
+    project.bin("run", "--issue", "1")
+    assert [x["status"] for x in suggestions(project, job["id"])] == ["posted", "posted"]
+    out = project.bin("job", "accept", job["id"]).stdout
+    assert "suggestion 2 accepted" in out
+    text = (job_folder(project, job["id"]) / "feedback-1.md").read_text()
+    assert SUMMARY in text and "Suggestion 2" in text and "@mallory" in text
+    assert "Use tabs" not in text and "Use spaces" not in text
+    j = project.job(job["id"])
+    assert j["stage"] == "build" and j["round"] == job["round"] + 1
+    assert [x["status"] for x in j["steer"]["suggestions"]] == ["posted", "accepted"]
+
+
+def test_an_untrusted_accept_does_nothing(project):
+    job_id = posted_suggestion(project)
+    calls = len(triage_calls(project, job_id))
+    comment(project, "issue", 1, "mallory", "/factory accept 1")
+    queue(project)
+    project.bin("run", "--issue", "1")
+    job = project.job(job_id)
+    assert job["stage"] == "spec-review" and [x["status"] for x in job["steer"]["suggestions"]] == ["posted"]
+    assert not list(job_folder(project, job_id).glob("*feedback-*.md"))
+    events = [json.loads(line) for line in (job_folder(project, job_id) / "events.jsonl").read_text().splitlines()]
+    assert any(e["type"] == "command" and e["outcome"] == "ignored-untrusted" and e["kind"] == "accept"
+               for e in events)
+    assert len(triage_calls(project, job_id)) == calls
+
+
+def test_an_accept_that_cant_apply_gets_one_not_used_reply(project):
+    project.scene(triage="NOT-RELEVANT")
+    job_id = queued_suggestion(project)
+    project.bin("run", "--issue", "1")
+    comment(project, "issue", 1, "alice", "/factory accept 9")
+    comment(project, "issue", 1, "alice", "/factory accept 1")
+    comment(project, "issue", 1, "alice", "/factory accept")
+    queue(project)
+    queue(project)
+    bodies = [b for b in marked(project) if "command not used" in b]
+    assert len(bodies) == 3
+    assert any("no suggestion 9" in b for b in bodies)
+    assert any("suggestion 1 is not-relevant, not posted" in b for b in bodies)
+    assert any("no posted suggestion" in b for b in bodies)
+    job = project.job(job_id)
+    assert job["stage"] == "spec-review" and job["steer"]["suggestions"][0]["status"] == "not-relevant"
+    assert not list(job_folder(project, job_id).glob("*feedback-*.md"))
+    res = project.bin("job", "accept", job_id, "9", check=False)
+    assert res.returncode != 0 and "no suggestion 9" in res.stderr
+    res = project.bin("job", "accept", job_id, check=False)
+    assert res.returncode != 0 and "no posted suggestion" in res.stderr
+    assert project.job(job_id)["stage"] == "spec-review"
+
+
+def test_accept_needs_a_steerable_job(project):
+    job_id = posted_suggestion(project)
+    project.bin("job", "approve-spec", job_id)
+    res = project.bin("job", "accept", job_id, "1", check=False)
+    assert res.returncode != 0 and "not spec-review" in res.stderr
+    assert suggestions(project, job_id)[0]["status"] == "posted"
+
+
+def test_the_docs_cover_accepting_suggestions():
+    from conftest import KIT
+    for doc in ("README.md", "DESIGN.md", "INSTALL.md", "docs/PLAN.md", "template/.claude/skills/factory/SKILL.md",
+                "template/.kiro/steering/factory.md"):
+        assert "/factory accept" in (KIT / doc).read_text(), doc
+    install = (KIT / "INSTALL.md").read_text()
+    assert "steer.untrusted" in install and "max_suggestions" in install

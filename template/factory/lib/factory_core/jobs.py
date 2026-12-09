@@ -776,9 +776,15 @@ def command_arg(body: str) -> Optional[str]:
 
 
 def command_kind(arg: str):
-    """(approve|reject|feedback|empty, text) for a command's argument."""
+    """(approve|reject|accept|feedback|empty, text) for a command's argument.
+
+    `accept` is `accept` alone or `accept <k>`; its text is k ("" for the latest posted suggestion).
+    """
     if not arg:
         return "empty", ""
+    m = re.fullmatch(r"accept(?:\s+#?(\d+))?\s*", arg, re.I)
+    if m:
+        return "accept", m.group(1) or ""
     m = re.match(r"(approve|reject)\b(.*)", arg, re.I | re.S)
     if m:
         return m.group(1).lower(), m.group(2).lstrip(" \t,:;-").strip()
@@ -882,6 +888,39 @@ def suggestion(job: dict, k) -> dict:
     return found[0]
 
 
+def accept_target(job: dict, k=None) -> dict:
+    """The posted suggestion `accept` would take (k, or the highest posted one), or Refused."""
+    require(job["stage"] in STEERABLE, f"{job['id']} is in {job['stage']}, not {', '.join(STEERABLE)}")
+    if k in (None, ""):
+        posted = [x for x in (job.get("steer") or {}).get("suggestions") or [] if x["status"] == "posted"]
+        require(posted, f"{job['id']} has no posted suggestion to accept")
+        return max(posted, key=lambda x: x["k"])
+    x = suggestion(job, k)
+    require(x["status"] == "posted", f"suggestion {x['k']} is {x['status']}, not posted")
+    return x
+
+
+def accept(job: dict, k=None, sender: Optional[str] = None) -> str:
+    """Turn a posted suggestion into feedback, as if its accepter had written it.
+
+    The feedback is the triage summary stored when it was posted, plus a reference to the
+    original comment: never the comment's own text.
+    """
+    x = accept_target(job, k)
+    sender = sender or who()
+    ref = f"a comment by {x['who']} on {x['where']}, {x['at']}" + (f" ({x['url']})" if x.get("url") else "")
+    text = (f"Suggestion {x['k']}, accepted by {sender}. The factory's summary of {ref}:\n\n"
+            f"{quote(x['summary'] or '')}")
+    x["status"] = "accepted"
+    try:
+        out = feedback(job, text, sender=sender)
+    except Refused:
+        x["status"] = "posted"
+        raise
+    events.append(job["id"], "suggestion", k=x["k"], who=x["who"], outcome="accepted")
+    return f"{out} (suggestion {x['k']} accepted)"
+
+
 def triaged(job: dict, k) -> str:
     """Publish the triage agent's suggestion-<k>.md: post a RELEVANT summary, or reply once.
 
@@ -953,11 +992,17 @@ def steer(job: dict, can_start: bool) -> str:
         kind, text = command_kind(c["arg"])
         why = None
         if kind == "empty":
-            why = "`/factory` needs a command: `/factory approve`, `/factory reject <reason>` or `/factory <feedback>`."
+            why = ("`/factory` needs a command: `/factory approve`, `/factory reject <reason>`, "
+                   "`/factory accept [<k>]` or `/factory <feedback>`.")
         elif kind == "approve" and job["stage"] != "spec-review":
             why = f"`/factory approve` approves a spec waiting for review; this job is in {job['stage']}."
         elif kind == "reject" and not text:
             why = "`/factory reject` needs a reason: `/factory reject <reason>`."
+        elif kind == "accept":
+            try:
+                accept_target(job, text)
+            except Refused as e:
+                why = f"`/factory accept`: {e}."
         if why:
             st["handled"].append(c["fingerprint"])
             changed = True
@@ -977,6 +1022,12 @@ def steer(job: dict, can_start: bool) -> str:
             elif kind == "reject":
                 reject(job, text, sender=sender)
                 ack = f"rejected by {c['who']}"
+            elif kind == "accept":
+                x = accept_target(job, text)
+                waiting = job["stage"] == "spec-review"
+                accept(job, x["k"], sender=sender)
+                ack = (f"suggestion {x['k']} from {x['who']} accepted by {c['who']}, "
+                       + ("sent back to the spec writer" if waiting else f"starting round {job['round']}"))
             elif job["stage"] == "spec-review":
                 feedback(job, text, sender=sender)
                 ack = f"feedback from {c['who']} sent back to the spec writer"
