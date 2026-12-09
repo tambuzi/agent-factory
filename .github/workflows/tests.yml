@@ -18,7 +18,7 @@ jobs:
         include:
           - {os: ubuntu-22.04, python: "3.9"}   # newer Ubuntu images no longer ship 3.9
           - {os: ubuntu-latest, python: "3.13"}
-          - {os: macos-latest, python: "3.9"}
+          - {os: macos-14, python: "3.9"}      # macos-latest often waits >15 min for a runner
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
