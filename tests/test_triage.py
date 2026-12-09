@@ -385,3 +385,39 @@ def test_a_not_relevant_reason_is_quoted_and_inert(project):
     project.bin("job", "triaged", job_id, "1")
     [reply] = [b for b in marked(project) if "suggestion 1" in b]
     assert "> Spam from `@someone` linking `www.evil.test`" in reply
+
+
+def test_the_triage_guard_fails_closed_on_odd_input(project):
+    from conftest import sh
+    d = project.root / "factory" / "jobs" / "001-x"
+    d.mkdir(parents=True)
+    env = dict(project.env, FACTORY_JOB_FOLDER=str(d), FACTORY_SUGGESTION="1")
+    spec = str(d / "spec.md")
+    odd = [json.dumps([{"tool_name": "Read", "tool_input": {"file_path": spec}}]),  # a JSON list event
+           json.dumps({"tool_name": "Read", "tool_input": spec}),                     # a string tool_input
+           json.dumps({"tool_name": "Read", "tool_input": {"file_path": spec}, "cwd": 7}),
+           json.dumps({"tool_name": "Read", "tool_input": {"file_path": "x\u0000y"}}),
+           json.dumps({"tool_name": ["Read"], "tool_input": {"file_path": spec}}),
+           "not json", ""]
+    for stdin in odd:
+        res = sh([project.root / "factory" / "bin" / "triage-guard"], project.root, env, input=stdin, check=False)
+        assert res.returncode == 2 and "blocked" in res.stderr, (stdin, res.returncode, res.stderr)
+
+
+def test_a_bare_accept_needs_exactly_one_posted_suggestion(project):
+    job_id = queued_suggestion(project)
+    comment(project, "issue", 1, "mallory", "/factory Use spaces too.")
+    project.bin("run", "--issue", "1")
+    assert [x["status"] for x in suggestions(project, job_id)] == ["posted", "posted"]
+    comment(project, "issue", 1, "alice", "/factory accept")
+    queue(project)
+    queue(project)
+    replies = [b for b in marked(project) if "say which" in b]
+    assert len(replies) == 1 and "`/factory accept <k>`" in replies[0] and "command not used" in replies[0]
+    job = project.job(job_id)
+    assert job["stage"] == "spec-review" and [x["status"] for x in job["steer"]["suggestions"]] == ["posted", "posted"]
+    assert not list(job_folder(project, job_id).glob("*feedback-*.md"))
+    # naming one works
+    comment(project, "issue", 1, "alice", "/factory accept 2")
+    queue(project)
+    assert [x["status"] for x in suggestions(project, job_id)] == ["posted", "accepted"]

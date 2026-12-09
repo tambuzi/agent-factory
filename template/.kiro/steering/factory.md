@@ -121,7 +121,7 @@ Everything goes through the scripts:
   hand, run `factory/bin/agent <job> triage --suggestion <k>`, then
   `factory/bin/job triaged <job> <k>`, which posts the summary (or one "not taken up"
   reply). Never read the suggestion's comment file yourself. A trusted person accepts a
-  posted suggestion with `/factory accept <k>` (or `/factory accept` for the latest), or
+  posted suggestion with `/factory accept <k>` (a bare `/factory accept` only when exactly one is posted), or
   you run `factory/bin/job accept <task> [<k>]` when the user says so; it becomes their
   feedback.
 

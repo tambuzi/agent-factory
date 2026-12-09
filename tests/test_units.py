@@ -75,6 +75,8 @@ print(json.dumps({
     hooks = json.loads(t[t.index("--settings") + 1])["hooks"]["PreToolUse"]
     assert hooks[0]["matcher"] == "*" and hooks[0]["hooks"][0]["command"].endswith("/factory/bin/triage-guard")
     assert "--settings" not in a["claude"], "only guarded roles get the hook"
+    assert t[t.index("--setting-sources") + 1] == "project", "no user-level context in a posted session"
+    assert "--setting-sources" not in a["claude"]
     c = a["claude"]
     assert c[:4] == ["claude", "-p", "--agent", "reviewer-code"]
     assert "--output-format" in c and c[c.index("--model") + 1] == "haiku"

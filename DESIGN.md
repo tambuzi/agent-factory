@@ -311,7 +311,9 @@ except Read of exactly `suggestion-<k>-comment.md`, `spec.md`, `intake.md` and
 Edit, any other file (`context.md`, `.env`, `factory/bin/*`, other jobs) and any other
 tool are blocked. On Claude, `runtimes.claude_argv` passes it with `--settings`, because
 `claude -p --agent` ignores hooks in an agent's frontmatter (the rendered frontmatter
-carries it too, for in-session use). On Kiro, it is the rendered agent's
+carries it too, for in-session use). It also passes `--setting-sources project`, so the host's
+user-level CLAUDE.md, hooks and session context never enter a session whose output is
+posted. The guard fails closed: any error in it blocks (exit 2), never exit 1. On Kiro, it is the rendered agent's
 `hooks.preToolUse`. A call it can't parse is blocked too, and so is everything when
 `factory/bin/agent` didn't set `FACTORY_JOB_FOLDER` and `FACTORY_SUGGESTION`. Kiro runs
 triage from the main checkout, never the worktree. So the agent can't see secrets to leak
@@ -326,7 +328,9 @@ agent's reply. The flood cap bounds suggestions waiting at once, not over time: 
 not-relevant or accepted one frees its place.
 
 Only a trusted person turns a posted suggestion into work: `/factory accept <k>` (or
-`/factory accept` for the latest posted one) in a comment, steered like any trusted
+a bare `/factory accept` when exactly one is posted; with more, it gets one "say which"
+reply and does nothing, so a suggestion posted after the comment can't be accepted unseen)
+in a comment, steered like any trusted
 command (it waits for a free slot), or `factory/bin/job accept <job> [<k>]`. Accepting
 calls `job feedback` with the accepter as sender. The feedback text is the summary stored
 when it was posted, quoted, plus a reference to the original comment (who, where, when,

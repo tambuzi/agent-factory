@@ -5,7 +5,8 @@ The triage agent reads an outsider's comment, so its tool calls are treated as h
 It may only Read its inputs in the job folder (suggestion-<k>-comment.md, spec.md,
 intake.md, decision.md) and Write exactly suggestion-<k>.md. Every other call is
 blocked (exit 2, the reason on stderr): other files, other tools, Grep and Glob, and
-any call this script can't understand. The job folder and k come from the environment
+any call this script can't understand, and any error in this script (it never exits 1,
+which a runtime may treat as "allow"). The job folder and k come from the environment
 `factory/bin/agent` sets (FACTORY_JOB_FOLDER, FACTORY_SUGGESTION); without them,
 everything is blocked.
 
@@ -73,4 +74,9 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except SystemExit:
+        raise
+    except BaseException as e:  # fail closed: anything unexpected blocks
+        block(f"guard error: {type(e).__name__}")

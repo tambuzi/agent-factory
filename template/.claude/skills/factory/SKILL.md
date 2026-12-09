@@ -276,8 +276,8 @@ feature, ask.
   comment `/factory approve`, `/factory reject <reason>` or `/factory <feedback>` on a
   waiting job's task or, on GitHub, its PR. The next `factory/bin/job queue` acts on it.
   Feedback from anyone else becomes a numbered suggestion, triaged and posted on the
-  task; a trusted person accepts it with `/factory accept <k>` (`/factory accept` takes
-  the latest posted one).
+  task; a trusted person accepts it with `/factory accept <k>` (a bare `/factory accept`
+  works only while exactly one is posted).
 - **Accepting a suggestion**, only when the user says so: `factory/bin/job accept <n> [<k>]`.
   It sends the posted summary as their feedback (spec feedback on `spec-review`, a build
   round on `needs-human`/`ready`); continue at **spec** or **build** as for `job feedback`.

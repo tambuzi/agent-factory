@@ -93,6 +93,8 @@ def claude_argv(role: str, prompt: str, model: Optional[str], session_id: Option
         # `claude -p --agent` ignores hooks in the agent's frontmatter; --settings hooks always run
         guard = {"type": "command", "command": shlex.quote(str(BIN / "triage-guard"))}
         argv += ["--settings", json.dumps({"hooks": {"PreToolUse": [{"matcher": "*", "hooks": [guard]}]}})]
+        # its output is posted publicly: keep the host's user-level CLAUDE.md, hooks and context out
+        argv += ["--setting-sources", "project"]
     if model:
         argv += ["--model", model]
     if resume and session_id:

@@ -778,7 +778,7 @@ def command_arg(body: str) -> Optional[str]:
 def command_kind(arg: str):
     """(approve|reject|accept|feedback|empty, text) for a command's argument.
 
-    `accept` is `accept` alone or `accept <k>`; its text is k ("" for the latest posted suggestion).
+    `accept` is `accept` alone or `accept <k>`; its text is k ("" when no k is given).
     """
     if not arg:
         return "empty", ""
@@ -953,7 +953,7 @@ def triaged(job: dict, k) -> str:
         tell(job, f"### Factory: suggestion {x['k']} from {x['who']}\n\n"
                   f"{x['who']} suggested a change on {x['where']}. The factory's summary:\n\n{quote(summary)}\n\n"
                   f"It changes nothing until someone who can steer this job accepts it: "
-                  f"`/factory accept {x['k']}` (or `/factory accept` for the latest posted suggestion), "
+                  f"`/factory accept {x['k']}` (a bare `/factory accept` works while it is the only posted suggestion), "
                   f"or `factory/bin/job accept {job['id']} {x['k']}`.")
     else:
         x["status"] = "not-relevant"
@@ -1011,8 +1011,13 @@ def steer(job: dict, can_start: bool) -> str:
         elif kind == "reject" and not text:
             why = "`/factory reject` needs a reason: `/factory reject <reason>`."
         elif kind == "accept":
+            posted = [x["k"] for x in st.get("suggestions") or [] if x["status"] == "posted"]
             try:
                 accept_target(job, text)
+                if not text and len(posted) > 1:
+                    # another suggestion may have been posted after the comment was written
+                    why = (f"{len(posted)} suggestions are posted ({', '.join(map(str, posted))}); "
+                           "say which: `/factory accept <k>`.")
             except Refused as e:
                 why = f"`/factory accept`: {e}."
         if why:
