@@ -49,7 +49,7 @@ route (script)     → reviewers + models + runtime per role, from config.json
 worktree           → factory/<job-id> from origin/<base>, indexed by graphskill
 spec-writer        → spec.md (criteria as a list and as Gherkin)
 builder            → commits; the first push opens a draft PR "Closes #<n>"
-gate (script)      → checks.sh + protected paths + qa-review; FAIL → builder, no reviewers
+gate (script)      → checks.sh + protected paths + qa-review (+ acceptance UACs when on); FAIL → builder, no reviewers
 reviewers (routed) → parallel, WAIT FOR ALL, start from qa-packet.md; CHANGES → builder
 approver           → APPROVE: sync, gate again, merge (auto_merge) or mark ready for a human
                      ESCALATE: PR ready, decision as PR comment, label factory:needs-human
@@ -144,7 +144,9 @@ and advance again. At `spec-review` the job parks until a human approves the spe
 - `STATUS: BLOCKED`: `factory/bin/job advance <id> needs-human`.
 
 **gate.** Run `factory/bin/gate <id>`. It prints `GATE: PASS` or `GATE: FAIL` and the
-qa-review verdict.
+qa-review verdict. With `integrations.qa_review.acceptance` on it also runs the
+builder's committed UACs (`qa-review uac run`) and names their verdict; PASS needs
+`ACCEPTED`. The per-UAC table is in `checks.md`, the report in `uac-report.html`.
 
 - PASS: `factory/bin/job advance <id> review`, then **review**.
 - FAIL: `factory/bin/job advance <id> build` (or `needs-human` when it refuses because

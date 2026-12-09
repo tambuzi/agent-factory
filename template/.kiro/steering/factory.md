@@ -11,6 +11,12 @@ labeled `factory`, Jira tickets with the `factory` label, the local inbox
 factory runs from Claude Code (`/factory run`) and from Kiro. State lives in
 `factory/jobs/` and only the scripts in `factory/bin/` change it.
 
+The gate (`factory/bin/gate`) runs `checks.sh`, the protected-paths check and
+qa-review. With `integrations.qa_review.acceptance` on, it also runs the spec's
+criteria as qa-review acceptance tests (UACs) that the builder committed, and passes
+only when they are ACCEPTED; `round-N/checks.md` has the per-UAC table and
+`uac-report.html` the evidence.
+
 You are not an orchestrator that improvises. When the user asks you to run the
 factory, run the headless driver in the terminal and report what it prints.
 

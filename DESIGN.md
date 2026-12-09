@@ -126,6 +126,28 @@ instances, which is why concurrency stays low on projects that write to them. Lo
 also mean qa-review's attack battery is allowed, and nothing touches a shared
 environment. A fixed URL in `host` (a preview or staging) still works as before.
 
+**Acceptance tests carry their own evidence (`qa_review.acceptance`, off by default).**
+With the switch on, the spec's Gherkin becomes qa-review UACs: the builder copies each
+scenario unchanged into `qa/uac/<job id>.feature`, adds only the tags qa-review needs
+(`@UAC-<n>` = criterion n), saves it with `qa-review uac save`, and writes the Playwright
+tests `qa-review uac tests` asks for. The gate runs `qa-review uac run <job id>` on both
+normal and merge gates, after `checks.sh` passed, against the same served app as
+qa-review full (started once) or the fixed `host` URL; no host is an ERROR, not a skip.
+PASS then also needs the verdict `ACCEPTED`. The HTML report (and the PDF when a browser
+could print it) and `uac.json` (verdict plus one `{id, name, status, reason}` per UAC)
+go to the round folder, `checks.md` gets a `UAC:` line and a per-UAC table, and the one
+`ready`/`needs-human` comment gets the same table and the report path. The gate only
+runs what the builder committed: it never generates criteria or tests, and it never runs
+`uac confirm`, so a criterion that changed after failing stays flagged for a human.
+
+Criterion text comes from the task, so it is data all the way. It reaches qa-review only
+as a file the builder saves; the gate passes qa-review nothing but the slug (the job
+id, already `[a-z0-9-]`), the worktree path and the host, as an argv list without a
+shell. What comes back (UAC ids, names, statuses, error lines) is written into Markdown
+only through `integrations.uac_cell`, which joins lines, escapes `|`, writes `&`, `<`,
+`>` and `` ` `` as HTML entities and caps the length, so a criterion can't break the
+table, inject HTML into a PR comment or open a code span.
+
 **The QA reviewer is a breaker.** qa-review's main lesson is that nobody grades their
 own work. `reviewer-qa` gets the spec's Gherkin criteria and the impact, writes attack
 tests in the job folder (never on the branch), and reports reproduced bugs. It is routed

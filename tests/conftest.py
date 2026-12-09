@@ -4,6 +4,7 @@ a fake agent runtime. Each factory script runs as a real subprocess against it."
 import json
 import os
 import shutil
+import socket
 import stat
 import subprocess
 from pathlib import Path
@@ -12,6 +13,32 @@ import pytest
 
 KIT = Path(__file__).resolve().parents[1]
 FAKES = Path(__file__).resolve().parent / "fakes"
+
+
+STEP = 10
+
+
+def free_ports_base():
+    """A `ports.base` whose job-001 range (base + 10 .. base + 19) is free right now, so served
+    apps of different test projects never share a port."""
+    for _ in range(50):
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            first = s.getsockname()[1]
+        if first + STEP > 65535:
+            continue
+        held = []
+        try:
+            for port in range(first, first + STEP):
+                held.append(socket.socket())
+                held[-1].bind(("127.0.0.1", port))
+            return first - STEP
+        except OSError:
+            continue
+        finally:
+            for s in held:
+                s.close()
+    raise RuntimeError("no free port range for the test project")
 
 
 def sh(argv, cwd, env=None, input=None, check=True):
@@ -49,6 +76,16 @@ class Project:
         sh(["git", "add", "factory/config.json"], self.root, self.env)
         sh(["git", "commit", "-q", "-m", "config"], self.root, self.env)
         sh(["git", "push", "-q", "origin", "main"], self.root, self.env)
+
+    def serve_port(self, job_id):
+        """The port the gate serves a job's app on (serve.PORT_OFFSET = 5)."""
+        ports = json.loads((self.root / "factory" / "config.json").read_text())["ports"]
+        return ports["base"] + ports["step"] * int(job_id.split("-")[0]) + 5
+
+    def serve_log(self, job_id):
+        """Every serve.log of the job, for assertion messages."""
+        d = self.root / "factory" / "jobs" / job_id
+        return "\n".join(f"--- {p.relative_to(d)}\n{p.read_text()}" for p in sorted(d.rglob("*serve.log")))
 
     def job(self, job_id):
         return json.loads((self.root / "factory" / "jobs" / job_id / "job.json").read_text())
@@ -89,6 +126,7 @@ def project(tmp_path):
     cfg = json.loads(cfg_path.read_text())
     for name in cfg["integrations"]:
         cfg["integrations"][name]["enabled"] = False
+    cfg["ports"] = {"base": free_ports_base(), "step": STEP}
     cfg_path.write_text(json.dumps(cfg, indent=2))
     sh(["git", "add", "."], root, env)
     sh(["git", "commit", "-q", "-m", "install factory"], root, env)

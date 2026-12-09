@@ -75,6 +75,26 @@ def tell(job: dict, body: str) -> None:
     events.append(job["id"], "comment", task=job["issue"], title=title)
 
 
+def acceptance_note(job: dict) -> str:
+    """The `#### Acceptance tests` section of the ready / needs-human comment ("" when the switch is off)."""
+    if not integrations.acceptance():
+        return ""
+    rnd = job["round"]
+    rel = f"factory/jobs/{job['id']}/round-{rnd}"
+    for prefix in ("merge-", ""):
+        path = JOBS / job["id"] / f"round-{rnd}" / f"{prefix}uac.json"
+        if not path.exists():
+            continue
+        try:
+            result = json.loads(path.read_text())
+        except ValueError:
+            continue
+        files = [f"{rel}/{prefix}uac-report.{k}" for k in ("html", "pdf")
+                 if (path.parent / f"{prefix}uac-report.{k}").exists()]
+        return "\n\n" + integrations.uac_section(result, files, "#### Acceptance tests")
+    return f"\n\n#### Acceptance tests\n\nThe acceptance tests didn't run in round {rnd}."
+
+
 def mark(job: dict, state: str) -> None:
     s, ref = task(job)
     s.mark(ref, state)
@@ -495,7 +515,7 @@ def advance(job: dict, stage: str) -> dict:
         mark(job, "started")
 
     if stage == "needs-human":
-        body = f"### Factory: needs a human\n\n{body_after_header(d / 'decision.md')}"
+        body = f"### Factory: needs a human\n\n{body_after_header(d / 'decision.md')}" + acceptance_note(job)
         if job["pr"]:
             if gh_json("pr", "view", str(job["pr"]), "--json", "isDraft")["isDraft"]:
                 gh("pr", "ready", str(job["pr"]))
@@ -507,11 +527,12 @@ def advance(job: dict, stage: str) -> dict:
     if stage == "ready":
         if gh_json("pr", "view", str(job["pr"]), "--json", "isDraft")["isDraft"]:
             gh("pr", "ready", str(job["pr"]))
+        note = acceptance_note(job)
         gh("pr", "comment", str(job["pr"]), "--body", f"{MARKER}\n### Factory: approved, ready to merge\n\n"
-           f"{body_after_header(d / 'decision.md')}\n\nMerge this PR to ship it, "
+           f"{body_after_header(d / 'decision.md')}{note}\n\nMerge this PR to ship it, "
            "or tell the factory what to change with `/factory`.")
         if not job["issue"].startswith("gh:"):
-            tell(job, f"### Factory: approved, ready to merge\n\nPR: {job['pr_url']}")
+            tell(job, f"### Factory: approved, ready to merge\n\nPR: {job['pr_url']}{note}")
         mark(job, "approved")
 
     if stage in TERMINAL and Path(job["worktree"]).exists():

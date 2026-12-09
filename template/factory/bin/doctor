@@ -83,8 +83,10 @@ def main():
         qa_yaml = REPO / ".qa-review.yaml"
         text = qa_yaml.read_text() if qa_yaml.exists() else ""
         uses_host = "{host}" in text or "openapi" in text or any(REPO.glob("playwright.config.*"))
-        line("ok" if uses_host else "warn", "qa-review host checks",
-             "found" if uses_host else "no {host} check, Playwright or OpenAPI in .qa-review.yaml: "
+        accept = integrations.acceptance()
+        line("ok" if uses_host or accept else "warn", "qa-review host checks",
+             "found" if uses_host else "acceptance tests (UACs) run against the app" if accept else
+             "no {host} check, Playwright or OpenAPI in .qa-review.yaml: "
              "the app is served for nothing (see INSTALL.md)")
     ok, out = cmd_ok(["git", "-C", str(REPO), "check-ignore", "factory/jobs/x", ".worktrees/x"])
     line("ok" if ok else "FAIL", ".gitignore", "factory/jobs/ and .worktrees/ ignored" if ok else "add /factory/jobs/ and /.worktrees/")

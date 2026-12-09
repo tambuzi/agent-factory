@@ -81,6 +81,31 @@ after big edits, `cd <worktree> && graphskill index .` refreshes it.
   only the server on your port (`lsof -tiTCP:<port> -sTCP:LISTEN`). Other jobs run
   dev servers too, so never kill by process name.
 
+## Acceptance tests (when the switch is on)
+
+Only when `integrations.qa_review.acceptance` is `true` in
+`<main checkout>/factory/config.json`. The gate then runs `qa-review uac run <job id>`
+against the app and fails unless every UAC is ACCEPTED.
+
+1. Turn the spec's ```gherkin block into a `.feature` file outside the repo (for
+   example `/tmp/<job id>.feature`). Copy every scenario word for word from the spec,
+   unchanged: the same Given/When/Then, nothing added, dropped or loosened. Only add
+   the tags qa-review requires: `@task:<job id>` on the Feature, and
+   `@UAC-<n> @source:task @ref:<n>` plus `@e2e` or `@api` on the scenario for
+   acceptance criterion n.
+2. Save it: `cd <worktree> && qa-review uac save <job id> <file> <worktree>`. Fix the
+   tags (never the criterion text) until it validates.
+3. Run `cd <worktree> && qa-review uac tests <job id> <worktree>` and write
+   `tests/uac/<job id>.spec.ts` the way it says, one test per UAC whose title starts
+   with `[UAC-n]`.
+4. Commit `qa/uac/<job id>.feature`, `tests/uac/<job id>.spec.ts` and the scaffold it
+   created (`playwright.uac.config.ts`, `tests/uac/evidence.ts`).
+5. When the gate failed, read the `## Acceptance tests (UAC)` table in
+   `round-<N>/checks.md` and `uac.json`: fix the code or the test, not the criterion.
+
+Never edit a criterion to make it pass, and never run `qa-review uac confirm`. When a
+criterion is wrong or can't be tested, write `STATUS: BLOCKED` and say which one.
+
 ## Commit, push, PR
 
 - Commit on the job branch with short one-line messages in the style of
