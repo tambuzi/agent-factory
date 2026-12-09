@@ -23,7 +23,7 @@ import uuid
 from pathlib import Path
 from typing import List, Optional
 
-from .common import CONFIG, REPO, Refused, run
+from .common import BIN, CONFIG, REPO, Refused, run
 from .render import load_roles
 
 MCP_SERVERS = ("graphskill", "aos", "qa-review")
@@ -89,6 +89,12 @@ def claude_argv(role: str, prompt: str, model: Optional[str], session_id: Option
             "--output-format", "json",
             "--permission-mode", s.get("permission_mode", "acceptEdits"),
             "--allowedTools", *tools]
+    if "triage-guard" in roles[role].hooks:
+        # `claude -p --agent` ignores hooks in the agent's frontmatter; --settings hooks always run
+        guard = {"type": "command", "command": shlex.quote(str(BIN / "triage-guard"))}
+        argv += ["--settings", json.dumps({"hooks": {"PreToolUse": [{"matcher": "*", "hooks": [guard]}]}})]
+        # its output is posted publicly: keep the host's user-level CLAUDE.md, hooks and context out
+        argv += ["--setting-sources", "project"]
     if model:
         argv += ["--model", model]
     if resume and session_id:
@@ -112,9 +118,10 @@ def kiro_argv(role: str, prompt: str, model: Optional[str], resume: bool) -> Lis
 
 
 def invoke(role: str, prompt: str, *, job_folder: Path, cwd: Path, model: Optional[str] = None,
-           runtime: str = "claude", session_id: Optional[str] = None, resume: bool = False) -> Result:
+           runtime: str = "claude", session_id: Optional[str] = None, resume: bool = False,
+           env_extra: Optional[dict] = None) -> Result:
     """Run the agent to completion. The reply is its last line (agents reply with one line)."""
-    env = dict(os.environ, FACTORY_JOB_FOLDER=str(job_folder), FACTORY_ROLE=role)
+    env = dict(os.environ, FACTORY_JOB_FOLDER=str(job_folder), FACTORY_ROLE=role, **(env_extra or {}))
     fake = os.environ.get("FACTORY_FAKE_AGENT")
     if fake:
         res = run(shlex.split(fake) + [role, prompt], cwd=cwd, check=False, env=env, timeout=600)

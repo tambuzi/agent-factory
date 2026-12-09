@@ -3,6 +3,7 @@ a fake agent runtime. Each factory script runs as a real subprocess against it."
 
 import json
 import os
+import random
 import shutil
 import socket
 import stat
@@ -20,13 +21,15 @@ STEP = 10
 
 def free_ports_base():
     """A `ports.base` whose job-001 range (base + 10 .. base + 19) is free right now, so served
-    apps of different test projects never share a port."""
-    for _ in range(50):
-        with socket.socket() as s:
-            s.bind(("127.0.0.1", 0))
-            first = s.getsockname()[1]
-        if first + STEP > 65535:
-            continue
+    apps of different test projects never share a port.
+
+    The range is drawn from 20000-32767, below the OS ephemeral ranges (macOS 49152+, Linux
+    32768+): an ephemeral port that is free now can be taken by any outgoing connection
+    before the gate's serve.sh binds it.
+    """
+    rng = random.SystemRandom()
+    for _ in range(200):
+        first = rng.randrange(20000, 32768 - STEP)
         held = []
         try:
             for port in range(first, first + STEP):

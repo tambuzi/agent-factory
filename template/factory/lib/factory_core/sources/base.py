@@ -18,7 +18,8 @@ STATES = ("started", "needs-info", "needs-human", "approved", "rejected", "done"
 class TaskData:
     def __init__(self, key: str, title: str, body: str, author: str, url: str, open: bool,
                  queued: bool, comments: List[dict]):
-        # comments: [{"who": str, "body": str, "at": str, "factory": bool, "trusted": bool}]
+        # comments: [{"who": str, "body": str, "at": str, "factory": bool, "trusted": bool}],
+        # plus "url" (the comment's own link) when the source has one
         self.key, self.title, self.body, self.author, self.url = key, title, body, author, url
         self.open, self.queued, self.comments = open, queued, comments
 

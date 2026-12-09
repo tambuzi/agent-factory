@@ -141,6 +141,12 @@ else>` is feedback (back to the spec writer, or a new build round). `job queue` 
 them, so `/factory run`, `run --poll` and the dashboard all act on them. The factory
 confirms each one with a comment on the task.
 
+Feedback from someone who can't steer the job becomes a numbered **suggestion**. A
+`triage` agent, confined by a hook to reading its inputs and writing one file, judges it and writes a neutral summary, which the factory
+posts on the task; a trusted person turns it into feedback with `/factory accept <k>`
+(or `factory/bin/job accept <job> [<k>]`). Set `steer.untrusted: "ignore"` to only log
+such comments.
+
 To hear when a job waits on you or ends, set `notify.command` in `config.json`. The
 factory runs it on each listed stage change, with the event in `FACTORY_*` variables
 and a two-line message on stdin; `factory/bin/notify-slack` posts it to a Slack webhook.
@@ -163,6 +169,7 @@ template/                         copied into a project
   factory/bin/sources             source status, courier sync, validated import / ack
   factory/bin/dashboard           the web view server (localhost only)
   factory/bin/notify-slack        example notify hook: posts a stage change to a Slack webhook
+  factory/bin/triage-guard        PreToolUse hook: the triage agent reads its inputs, writes one file
   factory/lib/factory_core/sources/   github, jira (mcp | rest), local inbox, command
   factory/bin/render | doctor
   factory/lib/factory_core/       shared code (stdlib only, Python 3.9+)
@@ -188,7 +195,10 @@ DESIGN.md                         how it works and why
 - `/factory` comments act only when they come from someone trusted (the task's author,
   the operator, and on GitHub anyone with write access to the repo), were
   written after the job started waiting, and haven't acted before. Others get one
-  notice per job. Comment text only ever becomes a feedback, approval or rejection file.
+  notice per job, except feedback, which becomes a suggestion: the outsider's text is
+  read only by the triage agent, which a hook confines to its inputs and one output file, and only its summary, accepted with
+  `/factory accept`, reaches the spec writer or builder (at most
+  `steer.max_suggestions` waiting per job). Comment text only ever becomes a feedback, approval or rejection file.
   Jira trust compares account ids, never display names.
 - The dashboard listens on 127.0.0.1 only and refuses cross-site writes and any request,
   reads included, whose Host header isn't loopback (DNS rebinding). Job actions take JSON only and run

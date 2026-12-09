@@ -16,6 +16,7 @@ Scenario keys (all optional):
   limit_error: {"builder": 1}                 the role's first n calls fail with a 429 on stderr (exit 1)
   subtasks: 2                                 spec-writer writes n criteria and a `## Sub-tasks` section; the
                                               builder commits feature-<k>.txt for `Sub-task <k> of <n>`
+  triage: RELEVANT | NOT-RELEVANT | {"2": ...}  triage verdict, for all suggestions or per suggestion k
 """
 
 import json
@@ -57,6 +58,9 @@ if prompt.startswith("You finished without writing "):
     path.write_text("VERDICT: PASS\n\n## Summary\n- written after a nudge\n")
     print("VERDICT: PASS")
     sys.exit(0)
+
+
+FAKE_SUMMARY = "Prefer consistent indentation in the generated file."
 
 
 def field(name):
@@ -179,6 +183,17 @@ elif role == "courier":
     subprocess.run([f"{main}/factory/bin/sources", "import", src, "-"], check=True, capture_output=True,
                    text=True, input=json.dumps({"ready": ready, "tickets": tickets}))
     print(f"SYNCED: {len(brief['ops'])} ops delivered, {len(tickets)} tickets read")
+elif role == "triage":
+    k = re.search(r"Suggestion (\d+):", prompt).group(1)
+    if os.environ.get("FACTORY_SUGGESTION") != k:  # triage-guard needs it
+        print("FACTORY_SUGGESTION not set for this suggestion", file=sys.stderr)
+        sys.exit(1)
+    t = sc.get("triage", "RELEVANT")
+    v = t.get(k, "RELEVANT") if isinstance(t, dict) else t
+    (job / f"suggestion-{k}.md").write_text(
+        f"{v}\n\n## Summary\n{FAKE_SUMMARY}\n\n## Reason\n"
+        + ("It fits the spec.\n" if v == "RELEVANT" else "It is outside this job's scope.\n"))
+    print(f"TRIAGE: {v}")
 elif role == "learner":
     (job / "learn.md").write_text("LEARNED: 1\n\n## Summary\n- one lesson\n\n## Lessons\n"
                                   "- When editing feature.txt: end it with a newline (from: code review)\n")

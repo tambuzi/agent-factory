@@ -12,6 +12,8 @@ Usage:
   job approve-spec <job> [--note T] spec-review → build
   job feedback <job>                spec-review → spec, or needs-human|ready → build, with your feedback (stdin)
   job reject <job>                  a waiting job → rejected, with your reason (stdin)
+  job triaged <job> <k>             publish suggestion k from the triage agent's suggestion-<k>.md
+  job accept <job> [<k>]            a posted suggestion (default: the latest) becomes your feedback
   job agents <job> <json>           record the routed agent set (called by factory/bin/route)
   job session <job> <role> <runtime> <id>   remember an agent session to resume (factory/bin/agent)
   job cost <job> <json>             append one headless agent run's cost (factory/bin/agent)
@@ -118,6 +120,12 @@ def main(argv):
             print(J.feedback(J.resolve(args[0]), sys.stdin.read()))
         elif cmd == "reject" and len(args) == 1:
             print(J.reject(J.resolve(args[0]), sys.stdin.read()))
+        elif cmd == "triaged" and len(args) == 2:
+            print(J.triaged(J.resolve(args[0]), args[1]))
+        elif cmd == "accept" and len(args) in (1, 2):
+            if len(args) == 2 and not args[1].isdigit():
+                die(f"suggestion number expected, got {args[1]!r}")
+            print(J.accept(J.resolve(args[0]), args[1] if len(args) == 2 else None))
         elif cmd == "agents" and len(args) == 2:
             J.set_agents(J.sync(J.resolve(args[0])), args[1])
         elif cmd == "session" and len(args) == 4:

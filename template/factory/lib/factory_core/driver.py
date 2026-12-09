@@ -60,10 +60,10 @@ def must(name: str, *args: str) -> str:
     return out
 
 
-def agent(job_id: str, role: str, note: str = "", fresh: bool = False) -> str:
+def agent(job_id: str, role: str, note: str = "", fresh: bool = False, extra: Tuple[str, ...] = ()) -> str:
     if _limit:
         raise _limit[0]
-    args = [job_id, role] + (["--note", note] if note else []) + (["--fresh"] if fresh else [])
+    args = [job_id, role, *extra] + (["--note", note] if note else []) + (["--fresh"] if fresh else [])
     code, out = sh("agent", *args)
     if code == 2:
         raise Stop(f"agent {role}: {out}")
@@ -310,8 +310,30 @@ def start(row: List[str]) -> Optional[str]:
     return None
 
 
+def triage(row: List[str], tried: set) -> None:
+    """A `triage` queue row: run the triage agent on one suggestion, then publish it.
+
+    Takes no slot and never moves the job. Each suggestion is tried once per run.
+    """
+    m = re.match(r"suggestion (\d+)\b", row[4] if len(row) > 4 else "")
+    if not m or (row[2], m.group(1)) in tried or _limit:
+        return
+    job_id, k = row[2], m.group(1)
+    tried.add((job_id, k))
+    try:
+        reply = agent(job_id, "triage", extra=("--suggestion", k))
+    except (Stop, Limit) as e:
+        say(f"{job_id}: triage of suggestion {k} failed: {e}")
+        return
+    code, out = sh("job", "triaged", job_id, k)
+    say(f"{job_id}: triage → {reply}" if code == 0 else f"{job_id}: triage of suggestion {k} failed: {out}")
+    if code == 0:
+        say(out)
+
+
 def run(task: Optional[str] = None, poll: float = 0) -> int:
     touched: List[str] = []
+    tried: set = set()  # suggestions triaged (or tried) in this run
     sync_sources(force=True)
     for r in queue_rows():
         if r[0] == "error":
@@ -319,6 +341,10 @@ def run(task: Optional[str] = None, poll: float = 0) -> int:
     if task:
         task = f"gh:{task}" if task.isdigit() else task
         rows = [r for r in queue_rows() if r[1] == task]
+        for r in rows:
+            if r[0] == "triage":
+                triage(r, tried)
+        rows = [r for r in rows if r[0] != "triage"]
         row = rows[0] if rows else ["new", task, "-", "-", ""]
         if row[0] in ("wait", "skip", "hold"):
             say(f"{task}: {row[0]}: {row[4] if len(row) > 4 else ''}")
@@ -337,6 +363,8 @@ def run(task: Optional[str] = None, poll: float = 0) -> int:
                     sync_sources()
                     rows = queue_rows()
                 for row in rows:
+                    if row[0] == "triage":
+                        triage(row, tried)
                     if row[0] in ("new", "resume") and row[1] not in seen:
                         seen.add(row[1])
                         job_id = start(row)
