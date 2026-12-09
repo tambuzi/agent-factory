@@ -14,6 +14,10 @@ A role file is the single source of truth for one agent:
     ---
     <runtime-neutral instructions>
 
+Hooks render into the Claude frontmatter for in-session use. `claude -p --agent` ignores
+frontmatter hooks, so headless Claude runs (stop-gate included) get every declared hook
+through `--settings` (runtimes.HEADLESS_HOOKS, one entry per name in HOOKS).
+
 Outputs:
     .claude/agents/<name>.md            Claude Code subagent
     .kiro/agents/factory-<name>.json    Kiro CLI agent (prompt inlined)

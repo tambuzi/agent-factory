@@ -88,6 +88,45 @@ print(json.dumps({
     assert k[-2:] == ["--", "PROMPT"]
 
 
+def test_runtime_headless_hooks(project):
+    out = py(project, """
+import json
+from factory_core import render
+from factory_core.runtimes import HEADLESS_HOOKS, claude_argv
+print(json.dumps({
+  "builder": claude_argv("builder", "P", None, None, False),
+  "resume": claude_argv("builder", "P", None, "sid-1", True),
+  "triage": claude_argv("triage", "P", "haiku", None, False),
+  "plain": claude_argv("reviewer-code", "PROMPT", "haiku", None, False),
+  "missing": [n for n in render.HOOKS if n not in HEADLESS_HOOKS],
+}))
+""")
+    a = json.loads(out)
+
+    def settings(argv):
+        return json.loads(argv[argv.index("--settings") + 1])["hooks"]
+
+    b = settings(a["builder"])
+    stop = b["Stop"][0]["hooks"][0]
+    assert stop["type"] == "command" and stop["command"].endswith("/factory/bin/gate --hook")
+    assert stop["command"].lstrip("'").startswith("/") and "$CLAUDE_PROJECT_DIR" not in stop["command"]
+    assert isinstance(stop["timeout"], int) and stop["timeout"] >= 1800, "long enough for the checks"
+    assert "matcher" not in b["Stop"][0] and "PreToolUse" not in b
+    assert "--setting-sources" not in a["builder"]
+    r = a["resume"]
+    assert r[r.index("--resume") + 1] == "sid-1"
+    assert settings(r) == b, "resumed rounds keep the stop-gate hook"
+    t = settings(a["triage"])
+    assert t["PreToolUse"][0]["matcher"] == "*"
+    assert t["PreToolUse"][0]["hooks"][0] == {
+        "type": "command", "command": t["PreToolUse"][0]["hooks"][0]["command"]}
+    assert t["PreToolUse"][0]["hooks"][0]["command"].endswith("/factory/bin/triage-guard")
+    assert "Stop" not in t
+    assert a["triage"][a["triage"].index("--setting-sources") + 1] == "project"
+    assert "--settings" not in a["plain"] and "--setting-sources" not in a["plain"]
+    assert a["missing"] == [], "every role hook needs a headless entry"
+
+
 def test_runtime_per_role_from_config(project):
     project.config(runtime={"default": "claude", "roles": {"builder": "kiro"}})
     out = py(project, "from factory_core.common import runtime_for; print(runtime_for('builder'), runtime_for('intake'))")

@@ -128,6 +128,17 @@ example, orchestrate in Claude Code and build with Kiro.
 the last session in the working directory. Running the builder from its worktree makes
 "resume" mean "this job's builder". Claude records an explicit session id instead.
 
+**Role hooks reach headless runs through `--settings`.** Hooks in a role's frontmatter
+(`hooks: stop-gate`, `hooks: triage-guard`) are rendered into `.claude/agents/<role>.md`
+for in-session use. `claude -p --agent` ignores frontmatter hooks, so
+`runtimes.claude_argv` passes every hook the role declares in one `--settings` value,
+built from `runtimes.HEADLESS_HOOKS` (a unit test fails when a name in `render.HOOKS` has
+no entry there). Commands are absolute paths into the main checkout's `factory/bin`, so
+they work from a worktree. The builder gets a `Stop` hook running `factory/bin/gate --hook`
+with a 1800-second timeout: when the checks fail it sends the builder back once with the
+log tail (`stop_hook_active` stops a second nudge), and the gate step still decides. Triage
+gets its `PreToolUse` guard (below). Fresh and resumed rounds carry the same hooks.
+
 **Build on the tools, don't copy them.**
 
 - *graphskill* already answers "who calls this" exactly. The factory puts its repo map
@@ -309,9 +320,10 @@ every call
 except Read of exactly `suggestion-<k>-comment.md`, `spec.md`, `intake.md` and
 `decision.md` in the job folder, and Write of exactly `suggestion-<k>.md`. Grep, Glob,
 Edit, any other file (`context.md`, `.env`, `factory/bin/*`, other jobs) and any other
-tool are blocked. On Claude, `runtimes.claude_argv` passes it with `--settings`, because
-`claude -p --agent` ignores hooks in an agent's frontmatter (the rendered frontmatter
-carries it too, for in-session use). It also passes `--setting-sources project`, so the host's
+tool are blocked. On Claude, headless runs get it through `--settings` like every role
+hook (see "Role hooks reach headless runs through `--settings`"); the rendered frontmatter
+carries it too, for in-session use. For triage only, `runtimes.claude_argv` also passes
+`--setting-sources project`, so the host's
 user-level CLAUDE.md, hooks and session context never enter a session whose output is
 posted. The guard fails closed: any error in it blocks (exit 2), never exit 1. On Kiro, it is the rendered agent's
 `hooks.preToolUse`. A call it can't parse is blocked too, and so is everything when
