@@ -17,9 +17,17 @@ resumable with Last-Event-ID or ?since=N) and job.json whenever it changes (`eve
 It reads both files directly every 0.5 s, takes no lock and sends only re-serialised JSON.
 
 GET /api/info reports the enabled sources, whether the local inbox is on, the default
-runtime, `spec_approval` and `repo`, the project folder's name shown in the page header.
+runtime, `spec_approval`, `repo` (the project folder's name shown in the page header),
+`version` and `disk_version`. Both are a short SHA-256 of this script and every *.py file
+under its lib/factory_core/: `version` taken when the server started, `disk_version` taken
+again on each request. When they differ (the factory was updated while this server kept
+running its old code), the page shows a banner: "The dashboard server is out of date:
+restart factory/bin/dashboard". A job action that fails shows "<label> failed: <error>"
+under the dialog's buttons, and the message stays until the next action, another job or
+closing the dialog.
 """
 
+import hashlib
 import json
 import re
 import subprocess
@@ -30,7 +38,8 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+SCRIPT = Path(__file__).resolve()
+sys.path.insert(0, str(SCRIPT.parents[1] / "lib"))
 
 from factory_core import sources  # noqa: E402
 from factory_core.common import BIN, CONFIG, FACTORY, JOBS, REPO, Refused  # noqa: E402
@@ -42,6 +51,22 @@ JOB_ID = re.compile(r"[0-9]{3,}-[a-z0-9-]+")
 TASK_KEY = re.compile(r"[a-z]+:[A-Za-z0-9._-]+")
 POLL_SEC = 0.5
 PING_SEC = 15
+CORE = SCRIPT.parents[1] / "lib" / "factory_core"
+
+
+def code_version():
+    """12 hex chars of SHA-256 over this script's bytes, then each *.py file under
+    lib/factory_core/ (sorted by relative path, __pycache__ skipped): its path, then its bytes."""
+    digest = hashlib.sha256(SCRIPT.read_bytes())
+    files = sorted((p.relative_to(CORE).as_posix(), p) for p in CORE.rglob("*.py")
+                   if "__pycache__" not in p.relative_to(CORE).parts)
+    for rel, path in files:
+        digest.update(b"\0" + rel.encode() + b"\0")
+        digest.update(path.read_bytes())
+    return digest.hexdigest()[:12]
+
+
+VERSION = code_version()  # the code this server runs
 
 
 def find_job(ref):
@@ -109,12 +134,20 @@ class Handler(SimpleHTTPRequestHandler):
                                     "local": "local" in sources.enabled(),
                                     "runtime": CONFIG.get("runtime", {}).get("default", "claude"),
                                     "spec_approval": bool(CONFIG.get("spec_approval", False)),
-                                    "repo": REPO.name})
+                                    "repo": REPO.name, "version": VERSION,
+                                    "disk_version": self._disk_version()})
         elif path.startswith("/api/jobs/") and path.endswith("/events") and len(path.split("/")) == 5:
             return self._stream_events(path.split("/")[3])
         elif path.startswith("/api/"):
             return self._json(404, {"error": "no such endpoint"})
         return super().do_GET()
+
+    def _disk_version(self):
+        """The code version on disk now; "" when a file can't be read (the page then warns)."""
+        try:
+            return code_version()
+        except OSError:
+            return ""
 
     def _same_origin(self):
         host = self.headers.get("Host", "")
