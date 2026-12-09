@@ -4,6 +4,7 @@ import contextlib
 import http.client
 import json
 import os
+import re
 import socket
 import subprocess
 import time
@@ -430,8 +431,20 @@ def test_info_reports_the_repo_and_the_page_is_served(project):
         code, body = get(base + "/api/info")
         info = json.loads(body)
         assert code == 200 and info["repo"] == project.root.name and isinstance(info["repo"], str)
-        assert set(info) == {"sources", "local", "runtime", "spec_approval", "repo"}
+        assert set(info) == {"sources", "local", "runtime", "spec_approval", "repo", "version", "disk_version"}
         code, page = get(base + "/")
         assert code == 200
         assert page == (project.root / "factory" / "dashboard.html").read_bytes()
         assert b"function stepBar(" in page and b"function renderMarkdown(" in page
+
+
+def test_info_reports_the_code_version_and_a_change_on_disk(project):
+    hex12 = re.compile(r"[0-9a-f]{12}")
+    with dashboard(project) as base:
+        info = json.loads(get(base + "/api/info")[1])
+        assert hex12.fullmatch(info["version"]) and info["disk_version"] == info["version"], info
+        core = project.root / "factory" / "lib" / "factory_core" / "common.py"
+        core.write_text(core.read_text() + "\n# updated while the dashboard runs\n")
+        after = json.loads(get(base + "/api/info")[1])
+        assert after["version"] == info["version"], after
+        assert hex12.fullmatch(after["disk_version"]) and after["disk_version"] != after["version"], after

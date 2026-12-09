@@ -438,6 +438,27 @@ static file, the dialog polls `jobs/<id>/events.jsonl` and `jobs/<id>/job.json` 
 2 s instead. The board's own 5 s poll is unchanged. `/api/info` also reports
 `spec_approval` from `config.json` and `repo`, the project folder's name for the header.
 
+**The page warns when the server runs old code.** A dashboard started before the factory
+was updated keeps serving its old routes (a new action then answers `404 no such
+endpoint`). `/api/info` reports `version`, computed once when the server starts, and
+`disk_version`, computed again on each request: 12 hex characters of SHA-256 over the
+dashboard script's own bytes and every `*.py` file under its `lib/factory_core/` (relative
+path, then bytes, sorted, `__pycache__` skipped). Only code files are hashed, read from the
+server's own install; nothing in a request chooses what is read. The page's pure
+`serverOutdated(info)` (between the `version:begin`/`version:end` markers) is true when
+`version` is missing or empty or differs from `disk_version`; the page checks it when
+`/api/info` first answers and on every 5 s board refresh, and shows a banner, "The
+dashboard server is out of date: restart factory/bin/dashboard", until it no longer
+holds. A failed re-check leaves the banner as it is; a static page never shows it.
+
+**A failed job action stays on screen.** Any non-2xx answer to a job action shows
+"`<label> failed: <error>`" under the dialog's buttons, with the JSON body's `error` or
+`HTTP <status>`; a network error shows the exception's message. The message carries the
+`error` class and `role="alert"`, sits outside the actions section, and survives the
+post-action refresh, the 5 s board poll and live updates. The dialog stays open and
+keeps the typed text. The message clears only on the next action, another job or
+closing the dialog.
+
 **The board shows progress from the same derivation.** On every 5 s poll the page also
 reads each unfinished job's `events.jsonl` (a finished job's log once), so the header can
 count running jobs, today's merges and today's cost, and each card can draw a step bar.

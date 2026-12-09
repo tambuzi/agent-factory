@@ -302,6 +302,8 @@ feature, ask.
   runs the same `factory/bin/job` command. After one, continue the job as above. The
   dialog also shows the job's flow (steps, rounds, what's running now) and updates live
   from `GET /api/jobs/<job>/events` (polling every 2 s when opened as a static file).
+  When the page shows "The dashboard server is out of date", the factory was updated
+  while the server ran: tell the user to restart `factory/bin/dashboard`.
 - **Health**: `factory/bin/doctor`.
 
 ## Guardrails
