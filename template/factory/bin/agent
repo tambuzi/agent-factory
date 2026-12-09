@@ -29,7 +29,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 
 from factory_core import events, runtimes  # noqa: E402
 from factory_core.common import (BIN, JOBS, REPO, Refused, first_line, job_header, port_for,  # noqa: E402
-                                 runtime_for)
+                                 runtime_for, subtask_line, subtasks_line)
 from factory_core.render import load_roles  # noqa: E402
 
 PORT_OFFSET = {"builder": 0, "reviewer-ux": 1, "reviewer-ui": 2, "reviewer-qa": 3}
@@ -60,17 +60,20 @@ def prompt_for(job, role, note):
     if role == "builder":
         parts.append(f"Build round {n}. Port: {port_for(job['id'], PORT_OFFSET['builder'])}.")
         parts.append(f'PR title prefix: "{job.get("pr_title_prefix", "")}". PR body first line: "{job.get("pr_link", "")}".')
+        parts.append(subtask_line(job))
     elif role.startswith("reviewer-"):
         parts.append(f"Review round {n}.")
         if role in PORT_OFFSET:
             parts.append(f"Port: {port_for(job['id'], PORT_OFFSET[role])}.")
+        parts.append(subtasks_line(job))
     elif role == "approver":
         parts.append(f"PR: #{job['pr']}. Final round: {n}.")
+        parts.append(subtasks_line(job))
     elif role == "learner":
         parts.append(f"Retro: {JOBS / job['id'] / 'retro.md'}.")
     if note:
         parts.append(note)
-    return " ".join(parts)
+    return " ".join(p for p in parts if p)
 
 
 # The one file each role must write, and the pattern its first line must match.

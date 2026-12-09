@@ -20,7 +20,7 @@ from typing import Dict, List, Optional
 
 from . import events, integrations, notify, sources
 from .common import (BIN, CONFIG, JOBS, MARKER, REPO, TERMINAL, WAITING, Refused, body_after_header,
-                     first_line, header, job_dir, now, run, section, write_atomic)
+                     current_subtask, first_line, header, job_dir, now, run, section, write_atomic)
 
 BASE = CONFIG.get("base_branch", "main")
 CONCURRENCY = int(CONFIG.get("concurrency", 2))
@@ -336,6 +336,59 @@ def _last_round_rule(job: dict, stage: str) -> bool:
 SPEC_SECTIONS = ("Summary", "Requirements", "Acceptance criteria", "Out of scope")
 
 
+def criterion_numbers(path: Path) -> List[int]:
+    """The numbers of the spec's acceptance criteria (the numbered list before the Gherkin block)."""
+    criteria = (section(path, "Acceptance criteria") or "").split("```gherkin", 1)[0]
+    return [int(m.group(1)) for m in re.finditer(r"^(\d+)\. ", criteria, re.M)]
+
+
+def parse_subtasks(path: Path):
+    """(items, problems) for the optional `## Sub-tasks` section of spec.md.
+
+    Each item is {"n", "title", "scope", "criteria"}. Both lists are empty without the section.
+    """
+    body = section(path, "Sub-tasks") if path.exists() else None
+    if body is None:
+        return [], []
+    items: List[dict] = []
+    for line in body.splitlines():
+        m = re.match(r"(\d+)\.(?:\s+(.*))?$", line)
+        if m:
+            items.append({"n": int(m.group(1)), "title": (m.group(2) or "").strip(), "scope": None, "criteria": None})
+            continue
+        f = re.match(r"\s+(Scope|Criteria):\s*(.*)$", line)
+        if f and items:
+            items[-1][f.group(1).lower()] = f.group(2).strip()
+    problems = []
+    if len(items) < 2:
+        problems.append("`## Sub-tasks` needs at least two numbered items")
+    if [i["n"] for i in items] != list(range(1, len(items) + 1)):
+        problems.append("the sub-tasks aren't numbered 1, 2, … in order, without gaps")
+    known = criterion_numbers(path)
+    covered = set()
+    for i in items:
+        if not i["title"]:
+            problems.append(f"sub-task {i['n']} has no title")
+        if not i["scope"]:
+            problems.append(f"sub-task {i['n']} has no `Scope:` line")
+        if not i["criteria"]:
+            problems.append(f"sub-task {i['n']} has no `Criteria:` line")
+            i["criteria"] = []
+            continue
+        parts = [p.strip() for p in i["criteria"].split(",")]
+        if not all(p.isdigit() for p in parts):
+            problems.append(f"sub-task {i['n']}'s `Criteria:` isn't a comma-separated list of criterion numbers")
+            i["criteria"] = []
+            continue
+        i["criteria"] = [int(p) for p in parts]
+        for c in i["criteria"]:
+            if c not in known:
+                problems.append(f"sub-task {i['n']} covers criterion {c}, which isn't in the acceptance criteria")
+        covered.update(i["criteria"])
+    problems += [f"acceptance criterion {c} isn't covered by any sub-task" for c in known if c not in covered]
+    return items, problems
+
+
 def spec_problems(path: Path) -> List[str]:
     """What keeps spec.md from being built against; empty when it's fit."""
     if not path.exists():
@@ -347,7 +400,48 @@ def spec_problems(path: Path) -> List[str]:
         problems.append("the acceptance criteria aren't a numbered list")
     if criteria and not re.search(r"^```gherkin\n.*?^\s*Scenario", criteria, re.M | re.S):
         problems.append("the acceptance criteria have no ```gherkin block with a Scenario")
-    return problems
+    return problems + parse_subtasks(path)[1]
+
+
+# ---- Sub-tasks: one spec built and gated in ordered steps on one PR ------------
+
+
+def start_subtasks(job: dict) -> None:
+    """On the move into build: record spec.md's sub-tasks (none without the section)."""
+    items, _ = parse_subtasks(job_dir(job["id"]) / "spec.md")
+    limit = int(CONFIG.get("max_rounds", 3))
+    job["subtasks"] = [{"n": i["n"], "title": i["title"], "status": "todo", "commits": [], "rounds": 0,
+                        "round_limit": limit} for i in items]
+    job["subtask"] = None
+    if job["subtasks"]:
+        first = job["subtasks"][0]
+        first["status"], first["rounds"] = "in-progress", 1
+        job["subtask"] = first["n"]
+
+
+def claimed_commits(job: dict, upto: int) -> set:
+    """Commits recorded for sub-tasks numbered below `upto`."""
+    return {c for s in job.get("subtasks") or [] if s["n"] < upto for c in s["commits"]}
+
+
+def new_commits(job: dict, st: dict) -> List[str]:
+    """The commits on origin/<base>..HEAD, oldest first, that no earlier sub-task recorded."""
+    out = git(job, "rev-list", "--reverse", f"origin/{BASE}..HEAD").stdout.split()
+    taken = claimed_commits(job, st["n"])
+    return [c for c in out if c not in taken]
+
+
+def finish_subtask(job: dict, st: dict) -> None:
+    st["commits"] = new_commits(job, st)
+    st["status"] = "done"
+
+
+def _subtask_round_rule(job: dict, st: dict, stage: str) -> bool:
+    last = st["rounds"] >= st["round_limit"]
+    require(last == (stage == "needs-human"),
+            f"sub-task {st['n']} of {len(job['subtasks'])}, round {st['rounds']} of {st['round_limit']}: "
+            f"go to {'needs-human' if last else 'build'}")
+    return last
 
 
 def spec_digest(job: dict, waiting: bool) -> str:
@@ -454,6 +548,7 @@ def advance(job: dict, stage: str) -> dict:
         if review:
             mark(job, "needs-human")
         else:
+            start_subtasks(job)
             next_round(job)
 
     elif old == "spec-review" and stage == "build":
@@ -461,6 +556,7 @@ def advance(job: dict, stage: str) -> dict:
         require(approval.exists() and approval.stat().st_mtime >= (d / "spec.md").stat().st_mtime,
                 "the spec isn't approved: use `job approve-spec`")
         mark(job, "started")
+        start_subtasks(job)
         next_round(job)
 
     elif old == "spec-review" and stage == "spec":
@@ -475,6 +571,10 @@ def advance(job: dict, stage: str) -> dict:
         require(not git(job, "status", "--porcelain").stdout.strip(), "the worktree has uncommitted changes")
         require(int(git(job, "rev-list", "--count", f"origin/{BASE}..HEAD").stdout) > 0,
                 f"{job['branch']} has no commits on top of origin/{BASE}")
+        st = current_subtask(job)
+        if st:
+            require(new_commits(job, st), f"sub-task {st['n']} of {len(job['subtasks'])} ({st['title']}) "
+                                          f"has no commit of its own on {job['branch']}: commit and push it")
         git(job, "fetch", "origin", job["branch"], check=False)
         head = git(job, "rev-parse", "HEAD").stdout.strip()
         res = git(job, "rev-parse", f"origin/{job['branch']}", check=False)
@@ -496,9 +596,35 @@ def advance(job: dict, stage: str) -> dict:
         h = header(checks)
         require(h.get("COMMIT") == git(job, "rev-parse", "HEAD").stdout.strip(),
                 "checks.md was written for another commit; run the gate again")
-        if stage == "review":
+        st = current_subtask(job)
+        if st and h.get("GATE") == "PASS":
+            require(stage != "needs-human", "the gate passed")
+            k, n = st["n"], len(job["subtasks"])
+            last = k == n
+            require(last == (stage == "review"), f"sub-task {k} of {n} passed the gate: go to "
+                                                 + ("review" if last else f"build for sub-task {k + 1}"))
+            finish_subtask(job, st)
+            if last:
+                job["subtask"] = None
+                job["round_limit"] = job["round"] + int(CONFIG.get("max_rounds", 3)) - 1
+                job["reviews"] = {r: "pending" for r in reviewers(job)}
+            else:
+                nxt = job["subtasks"][k]
+                nxt["status"], nxt["rounds"] = "in-progress", 1
+                job["subtask"] = nxt["n"]
+                next_round(job)
+        elif stage == "review":
             require(h.get("GATE") == "PASS", "the gate didn't pass")
             job["reviews"] = {r: "pending" for r in reviewers(job)}
+        elif st:
+            require(h.get("GATE") == "FAIL", "the gate passed")
+            if _subtask_round_rule(job, st, stage):
+                escalate(job, f"The gate failed on sub-task {st['n']} of {len(job['subtasks'])} ({st['title']}) "
+                              f"in round {job['round']}, its last allowed round ({st['rounds']} of "
+                              f"{st['round_limit']}). See round-{job['round']}/checks.md.")
+            else:
+                st["rounds"] += 1
+                next_round(job)
         else:
             require(h.get("GATE") == "FAIL", "the gate passed")
             if _last_round_rule(job, stage):
@@ -534,7 +660,15 @@ def advance(job: dict, stage: str) -> dict:
         marker = d / "decision.md"
         require(feedback and (not marker.exists() or feedback[-1].stat().st_mtime >= marker.stat().st_mtime),
                 "use `job feedback` to send a job back to the builder")
-        job["round_limit"] = job["round"] + int(CONFIG.get("max_rounds", 3))
+        pending = [s for s in job.get("subtasks") or [] if s["status"] != "done"]
+        if pending:  # continue the first unfinished sub-task; done ones keep their commits
+            st = pending[0]
+            st["status"] = "in-progress"
+            st["round_limit"] += int(CONFIG.get("max_rounds", 3))
+            st["rounds"] += 1
+            job["subtask"] = st["n"]
+        else:
+            job["round_limit"] = job["round"] + int(CONFIG.get("max_rounds", 3))
         next_round(job)
         mark(job, "started")
 
