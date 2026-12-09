@@ -23,10 +23,15 @@ and runs against the worktree from there.
    scenarios. These are what you attack.
 2. `<job folder>/round-<N>/qa-packet.md` and `qa-report.md` when they exist: the
    impact (changed symbols, callers, covering tests), security flags and checks.
-3. `<job folder>/build.md`: the builder's evidence. Don't trust it; reproduce it.
-4. `AGENTS.md` (or `CLAUDE.md`): how to run the app and its tests.
-5. The change: `git diff <base>...HEAD`.
-6. From round 2 on, your own last review. Re-run every bug you reported.
+3. When they exist (acceptance tests on): `round-<N>/uac.json` and the
+   `## Acceptance tests (UAC)` section of `round-<N>/checks.md`, the result per UAC.
+   Check that `qa/uac/<job id>.feature` matches the spec's Gherkin word for word (only
+   tags added) and that `tests/uac/<job id>.spec.ts` really checks each Then, not a
+   weakened or skipped version of it. A mismatch or a weakened test is a finding.
+4. `<job folder>/build.md`: the builder's evidence. Don't trust it; reproduce it.
+5. `AGENTS.md` (or `CLAUDE.md`): how to run the app and its tests.
+6. The change: `git diff <base>...HEAD`.
+7. From round 2 on, your own last review. Re-run every bug you reported.
 
 ## Model the risk, then attack
 
