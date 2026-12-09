@@ -18,7 +18,12 @@ only when they are ACCEPTED; `round-N/checks.md` has the per-UAC table and
 `uac-report.html` the evidence.
 
 You are not an orchestrator that improvises. When the user asks you to run the
-factory, run the headless driver in the terminal and report what it prints.
+factory, run the headless driver in the terminal and report what it prints. Each
+`<job>: <role> → ...` line shows the first line of the file the agent wrote (its
+verdict), or its reply when it wrote none. When `factory/bin/run` exits 3 and ends with
+`limit reached ...; resume with factory/bin/run --task <key>`, the account hit a usage
+or rate limit: don't run anything else, and tell the user to run that command later
+(the job resumes from the same stage).
 
 ## Commands
 
@@ -76,8 +81,9 @@ Everything goes through the scripts:
   stdin, then run the driver for that task.
 - **Reject a waiting job**: `factory/bin/job reject <task>` with the reason on stdin.
 - **Merge a ready job's PR when the user asks**: `factory/bin/job merge-pr <task>`. It
-  merges with `merge_method` and moves the job to merged; if GitHub refuses, it prints
-  why and the job stays `ready`.
+  merges only the approved commit (`--match-head-commit <approved_sha>`) with
+  `merge_method` and moves the job to merged; if GitHub refuses (for example because the
+  branch moved after approval), it prints why and the job stays `ready`.
 - **The dashboard** (`factory/bin/dashboard`) has the same actions in its job dialog:
   approve spec, send feedback, reject, merge PR. Each runs the `factory/bin/job` command.
 - **What happened, step by step**: every job has `factory/jobs/<id>/events.jsonl`, one

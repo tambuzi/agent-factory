@@ -165,6 +165,47 @@ transcript for agenticOS's own session learner.
 marks the PR ready and labeled, and a human merges. Turn it on per project once the
 factory has earned it.
 
+**Merges are pinned to the approved commit.** After the merge gate passes, `job merge`
+pushes the branch and records that commit (`git rev-parse HEAD` in the worktree) as
+`job.json` `approved_sha`. Every factory merge, the auto-merge and `job merge-pr` from
+the CLI or the dashboard, runs `gh pr merge --match-head-commit <approved_sha>`, so a
+push to the branch after approval can't ride along. When GitHub refuses because the
+head moved, `job merge-pr` exits 1 with `GitHub refused to merge PR #<n> at the approved
+commit <sha>: <GitHub's reason>` and leaves the job `ready` and job.json untouched (the
+dashboard shows the message); the auto-merge path escalates to `needs-human` with the
+same words. A job that reached `ready` before the pin has no `approved_sha` and merges
+unpinned, as before, so nothing already waiting gets stuck.
+
+**A usage limit stops the whole run, cleanly.** When an agent's runtime stops because
+the account hit a usage or rate limit, every other agent would hit it too, and a
+retried builder would only burn a nudge. `factory/bin/agent` checks for it only when
+the role's file wasn't written during the call (a written file always means no limit)
+and only in the last 3 lines of the agent's output plus, for Kiro and the fake runtime,
+stderr when the exit code is non-zero (`runtimes.limit_reached`: "you've hit your …
+limit", "usage/rate limit reached", `rate_limit_error`, "too many requests", `429`), so
+a reviewer discussing rate limits in the code under review doesn't trigger it. On a
+limit it doesn't salvage or nudge; it appends a `limit` event (`role`, `round`,
+`runtime`, `resets`, `reply`), records `agent-finish` with exit 3, prints `limit reached
+(resets <when>)` and exits 3. The driver then raises `Limit`, starts no other agent in
+this process (reviewers already running finish and keep their files), advances
+nothing, skips the final source sync and summary, and ends with one line, `limit
+reached (resets <when>); resume with factory/bin/run --task <key>`, and exit code 3.
+Running that command later resumes the job from the same stage: nothing needs
+clearing.
+
+**A rescoped task stays open.** When intake rescopes a task (`RESCOPED: yes`), the PR
+builds only part of it, so the job's `pr_link` becomes `Part of #<n>` on GitHub instead
+of `Closes #<n>` (set on every intake → spec, so a later intake that isn't rescoped
+gets `Closes` back). Intake lists what it left out under `## Left out` in intake.md.
+The first time the job reaches `ready` or `merged`, the factory posts those bullets on
+the task as a `- [ ]` checklist (`### Factory: left out of this PR`) once
+(`leftovers_posted`). On merge the task is marked `started`, not `done`, so it stays
+open and queued in every source; `job queue` shows it as `skip … merged part`, and
+deleting `factory/jobs/<id>` queues it again. The checklist text comes from intake.md,
+a file the factory's own intake agent wrote from the task; it is posted as text and
+never acted on. Intake never rescopes a task that asks for one PR: it builds it whole
+or asks with NEEDS-INFO.
+
 **The spec is checked and shown before it is built.** Every later step judges against
 spec.md, so a malformed one wastes a whole round. `job advance` refuses a spec without
 its sections, numbered criteria or Gherkin, and the driver gives the spec writer one
@@ -231,8 +272,8 @@ at all, and is looked up by reading `job.json` files, never by writing. Request 
 data: only `feedback` and `reject` read `text`, which goes to the script's stdin and
 ends up in a `feedback-<k>.md`, `spec-feedback-<k>.md` or `rejection.md`. `job merge-pr`
 is the human's merge: only from `ready`, it un-drafts and merges the PR with
-`merge_method`, deletes the remote branch and moves the job to `merged`; when GitHub
-refuses, it exits non-zero with GitHub's reason and leaves the job `ready`, untouched.
+`merge_method`, pinned to `approved_sha` when the job has one, deletes the remote branch
+and moves the job to `merged`; when GitHub refuses, it exits non-zero with GitHub's reason and leaves the job `ready`, untouched.
 `sync` lists the human's note files (`spec-approval.md`, `spec-feedback-*.md`,
 `feedback-*.md`) in `job.json` `notes`, so the board can show them without a directory
 listing. Reads need the loopback Host too: every GET and HEAD (the page, static files
