@@ -444,6 +444,44 @@ def _subtask_round_rule(job: dict, st: dict, stage: str) -> bool:
     return last
 
 
+SUBTASKS_BEGIN, SUBTASKS_END = "<!-- factory:subtasks:begin -->", "<!-- factory:subtasks:end -->"
+
+
+def md_text(text: str) -> str:
+    """Task text (a sub-task title) as plain markdown text: one line, no HTML, no link, no table cell."""
+    text = " ".join(text.split()).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    return re.sub(r"([\\`*_\[\]|()])", r"\\\1", text)
+
+
+def subtask_progress(job: dict) -> str:
+    """The sub-task list for the PR body and the task comment ("" without sub-tasks)."""
+    lines = []
+    for s in job.get("subtasks") or []:
+        item = f"{s['n']}. {md_text(s['title'])}"
+        if s["status"] == "done":
+            shas = ", ".join(c[:7] for c in s["commits"])
+            lines.append(f"- [x] {item}: done" + (f" ({shas})" if shas else ""))
+        else:
+            lines.append(f"- [ ] {item}: " + ("in progress" if s["status"] == "in-progress" else "to do"))
+    return "\n".join(lines)
+
+
+def update_pr_subtasks(job: dict) -> None:
+    """Rewrite the PR body's factory:subtasks section; everything outside the markers stays as it is."""
+    progress = subtask_progress(job)
+    if not progress or not job["pr"]:
+        return
+    body = gh_json("pr", "view", str(job["pr"]), "--json", "body").get("body") or ""
+    block = f"{SUBTASKS_BEGIN}\n### Sub-tasks\n\n{progress}\n{SUBTASKS_END}"
+    i = body.find(SUBTASKS_BEGIN)
+    j = body.find(SUBTASKS_END, i) if i >= 0 else -1
+    if j >= 0:
+        body = body[:i] + block + body[j + len(SUBTASKS_END):]
+    else:
+        body += ("\n\n" if body else "") + block
+    gh("pr", "edit", str(job["pr"]), "--body", body)
+
+
 def spec_digest(job: dict, waiting: bool) -> str:
     """The spec as the task's author should see it: summary, criteria, assumptions."""
     spec = job_dir(job["id"]) / "spec.md"
@@ -584,6 +622,7 @@ def advance(job: dict, stage: str) -> dict:
             prs = gh_json("pr", "list", "--head", job["branch"], "--state", "open", "--json", "number,url")
             require(len(prs) == 1, f"expected one open PR from {job['branch']}, found {len(prs)}")
             job["pr"], job["pr_url"] = prs[0]["number"], prs[0]["url"]
+            update_pr_subtasks(job)
 
     elif old == "build":  # → needs-human
         status = first_line(d / "build.md")
@@ -613,6 +652,9 @@ def advance(job: dict, stage: str) -> dict:
                 nxt["status"], nxt["rounds"] = "in-progress", 1
                 job["subtask"] = nxt["n"]
                 next_round(job)
+            update_pr_subtasks(job)
+            tell(job, f"### Factory: sub-task {k} of {n} passed the gate\n\n{subtask_progress(job)}"
+                      + (f"\n\nPR: {job['pr_url']}" if job["pr"] else ""))
         elif stage == "review":
             require(h.get("GATE") == "PASS", "the gate didn't pass")
             job["reviews"] = {r: "pending" for r in reviewers(job)}
@@ -670,6 +712,7 @@ def advance(job: dict, stage: str) -> dict:
         else:
             job["round_limit"] = job["round"] + int(CONFIG.get("max_rounds", 3))
         next_round(job)
+        update_pr_subtasks(job)
         mark(job, "started")
 
     if stage == "needs-human":
