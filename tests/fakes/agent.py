@@ -11,6 +11,9 @@ Scenario keys (all optional):
   reviews: {"code": {"1": "CHANGES"}}         verdict per reviewer per round (default PASS)
   decision: APPROVE | ESCALATE
   bad_spec: true                              spec-writer's first spec lacks Gherkin
+  rescoped: true                              intake writes RESCOPED: yes and two left-out bullets
+  limit: {"builder": 1}                       the role's first n calls hit a usage limit (exit 0, no file)
+  limit_error: {"builder": 1}                 the role's first n calls fail with a 429 on stderr (exit 1)
 """
 
 import json
@@ -25,6 +28,25 @@ job = Path(os.environ["FACTORY_JOB_FOLDER"])
 sc = json.loads(Path(os.environ["FAKE_SCENARIO"]).read_text()) if os.environ.get("FAKE_SCENARIO") else {}
 with open(job / "agent-calls.log", "a") as f:
     f.write(f"{role}\t{prompt}\n")
+
+
+def limited(key):
+    """True for the first n calls of this role under scenario key `key` (counted in the job folder)."""
+    n = sc.get(key, {}).get(role, 0)
+    count = job / f"fake-{key}-{role}.count"
+    used = int(count.read_text()) if count.exists() else 0
+    if used >= n:
+        return False
+    count.write_text(str(used + 1))
+    return True
+
+
+if limited("limit"):
+    print("You've hit your 5-hour limit · resets 3am")
+    sys.exit(0)
+if limited("limit_error"):
+    print("API Error: 429 rate_limit_error", file=sys.stderr)
+    sys.exit(1)
 
 
 if prompt.startswith("You finished without writing "):
@@ -51,9 +73,12 @@ def rnd(word):
 
 if role == "intake":
     d = sc.get("intake", "ACCEPT")
+    left = ("- The second feature file\n- The docs page\n" if sc.get("rescoped") else "Nothing.\n")
     (job / "intake.md").write_text(
-        f"DECISION: {d}\nRISK: {sc.get('risk', 'low')}\nSURFACES: {sc.get('surfaces', 'none')}\nRESCOPED: no\n\n"
-        "## Summary\n- fake intake\n\n## Scope\nAdd feature.txt.\n\n## Why\nIt is a test.\n"
+        f"DECISION: {d}\nRISK: {sc.get('risk', 'low')}\nSURFACES: {sc.get('surfaces', 'none')}\n"
+        f"RESCOPED: {'yes' if sc.get('rescoped') else 'no'}\n\n"
+        "## Summary\n- fake intake\n\n## Scope\nAdd feature.txt.\n\n## Left out\n" + left
+        + "\n## Why\nIt is a test.\n"
         + ("\n## Questions\n1. Which colour?\n" if d == "NEEDS-INFO" else ""))
     print(f"DECISION: {d}")
 elif role == "spec-writer":

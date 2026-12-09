@@ -9,6 +9,7 @@ round.
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import sys
 import threading
@@ -41,6 +42,17 @@ class Stop(Exception):
     """This job can't continue in this run; the message says why."""
 
 
+class Limit(Exception):
+    """The account hit a usage or rate limit: the whole run stops, and resumes later."""
+
+    def __init__(self, task: str, resets: str):
+        super().__init__(f"limit reached{f' (resets {resets})' if resets else ''}")
+        self.task, self.resets = task, resets
+
+
+_limit: List[Limit] = []  # the first limit this process saw; once set, no agent starts
+
+
 def must(name: str, *args: str) -> str:
     code, out = sh(name, *args)
     if code != 0:
@@ -49,10 +61,18 @@ def must(name: str, *args: str) -> str:
 
 
 def agent(job_id: str, role: str, note: str = "", fresh: bool = False) -> str:
+    if _limit:
+        raise _limit[0]
     args = [job_id, role] + (["--note", note] if note else []) + (["--fresh"] if fresh else [])
     code, out = sh("agent", *args)
     if code == 2:
         raise Stop(f"agent {role}: {out}")
+    if code == 3:
+        m = re.search(r"\(resets (.*)\)\s*$", out)
+        with LOCK:
+            if not _limit:
+                _limit.append(Limit(job_json(job_id)["issue"], m.group(1) if m else ""))
+        raise _limit[0]
     return out
 
 
@@ -96,10 +116,19 @@ def back_to_build(job_id: str) -> None:
 def run_reviews(job: dict) -> None:
     rd = JOBS / job["id"] / f"round-{job['round']}"
     missing = [r for r in (job.get("agents") or {}).get("reviewers", {}) if not (rd / f"review-{r}.md").exists()]
+    hit: Optional[Limit] = None
     with ThreadPoolExecutor(max_workers=max(1, len(missing))) as pool:
-        for r, reply in zip(missing, pool.map(lambda r: agent(job["id"], f"reviewer-{r}"), missing)):
+        futures = [(r, pool.submit(agent, job["id"], f"reviewer-{r}")) for r in missing]
+        for r, future in futures:
+            try:
+                reply = future.result()
+            except Limit as e:  # the reviewers already running finish and keep their files
+                hit = hit or e
+                continue
             say(f"{job['id']}: reviewer-{r} → {reply}")
             sh("job", "sync", job["id"])
+    if hit:
+        raise hit
 
 
 def finish(job: dict) -> None:
@@ -214,6 +243,8 @@ def safe_drive(job_id: str) -> str:
         stage = drive(job_id)
         say(f"{job_id}: {stage}")
         return stage
+    except Limit:  # run() reports it once, at the end
+        return "limit"
     except Stop as e:
         say(f"{job_id}: STOPPED: {e}")
         return "stopped"
@@ -291,8 +322,11 @@ def run(task: Optional[str] = None, poll: float = 0) -> int:
         seen: set = set()  # issues handled in this run: a stopped job isn't retried in a loop
         with ThreadPoolExecutor(max_workers=32) as pool:
             while True:
-                sync_sources()
-                for row in queue_rows():
+                rows: List[List[str]] = []
+                if not _limit:  # after a limit, start nothing new
+                    sync_sources()
+                    rows = queue_rows()
+                for row in rows:
                     if row[0] in ("new", "resume") and row[1] not in seen:
                         seen.add(row[1])
                         job_id = start(row)
@@ -307,11 +341,15 @@ def run(task: Optional[str] = None, poll: float = 0) -> int:
                     if f.result() not in ("stopped", "crashed"):
                         seen.discard(issue_n)  # it waits or ended; a later poll may resume it
                 if not active and not done:
-                    if not poll:
+                    if not poll or _limit:
                         break
                     time.sleep(poll)
                 elif not done:
                     time.sleep(2)
+    if _limit:
+        e = _limit[0]
+        say(f"{e}; resume with factory/bin/run --task {e.task}")
+        return 3
     sync_sources(force=True)  # deliver what the jobs said to MCP sources
     if touched:
         say(must("job", "summary", *dict.fromkeys(touched)))

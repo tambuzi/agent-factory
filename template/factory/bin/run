@@ -12,6 +12,9 @@ Usage:
 Same pipeline, same files and same scripts as /factory in Claude Code, so either can
 resume the other's jobs. Every agent runs with its role's tools pre-approved: run it
 on a machine you trust with this repo's push access.
+
+Exits 3 when an agent hits a usage or rate limit: the run stops starting agents and
+its last line says which `run --task <key>` resumes it.
 """
 
 import os

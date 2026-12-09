@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shlex
 import uuid
 from pathlib import Path
@@ -47,6 +48,34 @@ def _timeout(runtime: str) -> float:
 def _last_line(text: str) -> str:
     lines = [l.strip() for l in (text or "").strip().splitlines() if l.strip()]
     return lines[-1] if lines else ""
+
+
+# Account usage / rate limit wording, as the runtimes print it when they stop.
+_LIMIT = re.compile(r"you['\u2019]?ve hit your .*limit|usage limit (reached|exceeded)|rate limit (reached|exceeded)"
+                    r"|rate_limit_error|rate limited|too many requests|\b429\b", re.I)
+_RESETS = re.compile(r"resets\b([^\u00b7\n]*)", re.I)
+
+
+def limit_reached(text: str) -> Optional[str]:
+    """None when `text` doesn't report a usage or rate limit; else its reset time, or "" without one.
+
+    Only the last 3 non-empty lines count, so an agent that merely discusses rate limits
+    earlier in its message isn't mistaken for one that hit a limit."""
+    lines = [l.strip() for l in (text or "").splitlines() if l.strip()][-3:]
+    if not any(_LIMIT.search(l) for l in lines):
+        return None
+    for line in lines:
+        m = _RESETS.search(line)
+        if m and m.group(1).strip():
+            return m.group(1).strip()
+    return ""
+
+
+def _with_stderr(res) -> str:
+    """stdout, plus stderr when the run failed: that's where runtimes report rate-limit errors."""
+    if res.returncode != 0 and (res.stderr or "").strip():
+        return f"{res.stdout or ''}\n{res.stderr}"
+    return res.stdout or ""
 
 
 def claude_argv(role: str, prompt: str, model: Optional[str], session_id: Optional[str],
@@ -89,7 +118,7 @@ def invoke(role: str, prompt: str, *, job_folder: Path, cwd: Path, model: Option
     fake = os.environ.get("FACTORY_FAKE_AGENT")
     if fake:
         res = run(shlex.split(fake) + [role, prompt], cwd=cwd, check=False, env=env, timeout=600)
-        return Result(_last_line(res.stdout), 0.0, None, res.returncode, "fake", model, res.stdout)
+        return Result(_last_line(res.stdout), 0.0, None, res.returncode, "fake", model, _with_stderr(res))
 
     if runtime == "claude":
         sid = session_id or str(uuid.uuid4())
@@ -106,6 +135,6 @@ def invoke(role: str, prompt: str, *, job_folder: Path, cwd: Path, model: Option
     if runtime == "kiro":
         argv = kiro_argv(role, prompt, model, resume)
         res = run(argv, cwd=cwd, check=False, env=env, timeout=_timeout("kiro"))
-        return Result(_last_line(res.stdout), None, None, res.returncode, "kiro", model, res.stdout)
+        return Result(_last_line(res.stdout), None, None, res.returncode, "kiro", model, _with_stderr(res))
 
     raise Refused(f"unknown runtime {runtime!r}: use claude or kiro")
