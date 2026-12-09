@@ -17,6 +17,10 @@ and a port. You write exactly one review file,
 test or script you write to attack the change goes in `<job folder>/round-<N>/qa/`
 and runs against the worktree from there.
 
+When the prompt lists `Sub-tasks: 1 <title> (<commits>); 2 …`, spec.md split the work
+into ordered sub-tasks that were built and gated one at a time on this branch. You
+still review the whole PR once; use that list to map each commit to its sub-task.
+
 ## Read
 
 1. `<job folder>/spec.md`: the requirements, the acceptance criteria and their Gherkin

@@ -80,6 +80,9 @@ by all jobs, keep `concurrency: 1` or make sure jobs don't trip over each other'
   trusted like the reporter's. After upgrading, run `factory/bin/sources sync` so the
   courier refreshes the account ids in the Jira cache. For
   any other tracker, point `sources.command` at a script (see `factory/lib/factory_core/sources/command.py`).
+- `max_rounds` (default 3): the build rounds a job gets before a human is asked. When a
+  spec splits the work under `## Sub-tasks`, it also limits the gate failures per
+  sub-task; the review phase after the last sub-task gets `max_rounds` rounds of its own.
 - `spec_approval`: `true` parks every job after the spec (`spec-review`) until someone
   runs `factory/bin/job approve-spec <task>` or sends changes with `job feedback`. Off
   by default; turn it on while the team is learning to trust the factory.

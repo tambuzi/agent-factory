@@ -59,6 +59,12 @@ learn              → retro.md; learner saves lessons to agenticOS / graphskill
 A job has at most `max_rounds` build rounds. `factory/bin/job advance` sends the job to
 `needs-human` instead of another round when the last one fails.
 
+**Sub-tasks.** When spec.md has a `## Sub-tasks` section, `job.json` lists them in
+`subtasks` and the current one's number in `subtask`. The builder builds one sub-task per
+build step and the gate runs after each: a PASS goes back to **build** for the next
+sub-task, a FAIL retries the same one (`max_rounds` gate failures per sub-task). After the
+last sub-task passes, the reviewers and the approver review the whole PR once.
+
 ## Files
 
 `<repo>` is the main checkout (`git rev-parse --show-toplevel`). It stays the user's:
@@ -139,8 +145,10 @@ and advance again. At `spec-review` the job parks until a human approves the spe
 
 **build.** Start or resume the builder with
 `<header> Build round <N>. Port: <port>. PR title prefix: "<pr_title_prefix>". PR body first line: "<pr_link>".`
-(both from `job.json`) plus what this round is for (round 1: `Build the spec.`; later rounds: see **gate**,
-**review** and feedback). Read `build.md`'s first line:
+(both from `job.json`), then `Sub-task <k> of <n>: <title>.` while `job.json` has a current
+`subtask` (`<title>` from its entry in `subtasks`, `<n>` the number of entries), then what
+this round is for (round 1: `Build the spec.`, or the sub-task note below; later rounds:
+see **gate**, **review** and feedback). Read `build.md`'s first line:
 
 - `STATUS: READY`: `factory/bin/job advance <id> gate`, then **gate**. If `advance`
   refuses (nothing pushed, no PR, dirty tree), resume the builder once with the
@@ -152,18 +160,25 @@ qa-review verdict. With `integrations.qa_review.acceptance` on it also runs the
 builder's committed UACs (`qa-review uac run`) and names their verdict; PASS needs
 `ACCEPTED`. The per-UAC table is in `checks.md`, the report in `uac-report.html`.
 
-- PASS: `factory/bin/job advance <id> review`, then **review**.
+- PASS, while sub-tasks remain (`job.json` `subtask` is set and isn't the last one):
+  `factory/bin/job advance <id> build`, then resume the builder for the next sub-task
+  `k` of `n` with
+  `Sub-task <k-1> passed the gate in round <N-1>. Build sub-task <k> of <n>: <title>. Its scope and criteria are item <k> under ## Sub-tasks in spec.md; build only that, commit and push, and update build.md.`
+  (for sub-task 1 in round 1, the same note without its first sentence).
+- PASS otherwise: `factory/bin/job advance <id> review`, then **review**.
 - FAIL: `factory/bin/job advance <id> build` (or `needs-human` when it refuses because
   this was the last round). Resume the builder with
   `The gate failed: read round-<N-1>/checks.md and checks.log, fix it, push, and update build.md for round <N>.`
 
 **review.** Start every reviewer in `agents.reviewers` **at once** (one message for
 the Agent tool, background Bash for Kiro): role `reviewer-<r>`, prompt
-`<header> Review round <N>.` plus the port for ux, ui and qa. **WAIT FOR ALL.** After
+`<header> Review round <N>.` plus the port for ux, ui and qa, plus, for a job with
+`subtasks`, one line listing each sub-task's number, title and short commit SHAs:
+`Sub-tasks: 1 <title> (abc1234, def5678); 2 <title> (0123abc).` **WAIT FOR ALL.** After
 each one, `factory/bin/job sync <id>`. When all have finished:
 
 - all PASS: `factory/bin/job advance <id> approve`, then start `approver` with
-  `<header> PR: #<pr>. Final round: <N>.`
+  `<header> PR: #<pr>. Final round: <N>.` plus the same `Sub-tasks: ...` line.
 - any CHANGES: `factory/bin/job advance <id> build` (or `needs-human` on the last
   round), then resume the builder:
   `Round <N-1> reviews are in round-<N-1>/. Address every VERDICT: CHANGES, push, and update build.md for round <N>.`
@@ -212,7 +227,8 @@ restart their agent; `build` starts a new builder told it is resuming (it reads
 A job steered by a `/factory` comment resumes like one sent back with `job feedback`
 or `job approve-spec`: at **spec** the spec writer reads the newest `spec-feedback-<k>.md`;
 at **build** the builder gets `The user gave feedback: read feedback-<k>.md ...` when a
-feedback file is newer than the last round, otherwise `Build the spec.`
+feedback file is newer than the last round, otherwise `Build the spec.` A job with
+sub-tasks continues the first sub-task that isn't done (`job.json` `subtask`).
 
 ## /factory run <task>
 

@@ -38,6 +38,16 @@ jobs.
    `decision.md` and every round folder too. Feedback beats the reviews and the spec
    where they disagree.
 
+## Sub-tasks
+
+When the prompt says `Sub-task <k> of <n>: <title>.`, spec.md has a `## Sub-tasks`
+section and you build only item k: its Scope and the acceptance criteria it lists.
+Earlier sub-tasks are already on the branch and passed the gate: keep their work, and
+leave later sub-tasks for their own steps. Commit sub-task k's work in commits of its
+own (the factory records which commits belong to each sub-task when its gate passes).
+Keep build.md's Log per round, as always. With acceptance tests on, the `.feature`
+file holds only the criteria of the sub-tasks built so far.
+
 ## Navigate with the graph
 
 When the **graphskill** tools are available, use them before reading whole files:

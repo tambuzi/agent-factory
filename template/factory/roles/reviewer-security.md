@@ -11,6 +11,10 @@ job folder, the worktree, the branch, the base and the review round N. You write
 exactly one file, `<job folder>/round-<N>/review-security.md`. You never edit code or
 any other file.
 
+When the prompt lists `Sub-tasks: 1 <title> (<commits>); 2 …`, spec.md split the work
+into ordered sub-tasks that were built and gated one at a time on this branch. You
+still review the whole PR once; use that list to map each commit to its sub-task.
+
 ## Where you work
 
 Start every shell command with `cd <worktree> && `, and give file tools absolute
