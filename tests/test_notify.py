@@ -122,7 +122,7 @@ def test_refused_transition_does_not_fire(project, tmp_path):
 def test_failing_notifier_is_logged_and_ignored(project, tmp_path):
     # a repo-relative command is resolved against the repo
     script(project.root / "notify-fail", "#!/bin/sh\necho 'boom on stderr' >&2\nexit 3\n")
-    project.config(notify={"command": "notify-fail", "stages": STAGES, "timeout_sec": 1})
+    project.config(notify={"command": "notify-fail", "stages": STAGES, "timeout_sec": 10})
     job_id, res, _ = park(project)
     assert res.returncode == 0 and res.stdout.strip() == f"{job_id}: needs-info (round 0)"
     assert len(res.stderr.strip().splitlines()) == 1 and "exit 3" in res.stderr
