@@ -131,6 +131,7 @@
   },
   "protected_paths": [
     "factory/checks.sh",
+    "factory/checks-quick.sh",
     "factory/serve.sh",
     "factory/config.json",
     "factory/bin/*",
