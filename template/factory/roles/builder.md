@@ -76,7 +76,9 @@ after big edits, `cd <worktree> && graphskill index .` refreshes it.
 ## Test
 
 1. `cd <worktree> && bash <main checkout>/factory/checks.sh` must pass: the gate runs
-   exactly this after you finish.
+   exactly this after you finish. Run the full `checks.sh` yourself before finishing:
+   your Stop hook may run only `factory/checks-quick.sh`, a faster subset, so its pass
+   doesn't mean the gate will pass.
 2. When **qa-review** is available, run it as your inner loop, then fix what it
    blocks on:
    - MCP: `qa_run(level="quick", project="<worktree>")`

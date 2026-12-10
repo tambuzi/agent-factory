@@ -48,6 +48,29 @@ build, whichever the project has. Find them in `AGENTS.md`, `CLAUDE.md`,
 with a job's worktree as its working directory. It must be non-interactive, must not
 rewrite files, and must exit non-zero on any failure. Keep `set -euo pipefail`.
 
+**`factory/checks-quick.sh`** (optional; the kit doesn't ship one). The builder's Stop
+hook runs the checks once before the gate runs them again, so with a slow suite every
+build round pays for it twice. Add this file to give the hook a faster subset: only the
+builder's hook runs it, while the gate (normal, merge and between sub-tasks) always runs
+the full `checks.sh`. It must be executable (`chmod +x factory/checks-quick.sh`);
+without the execute bit the hook runs `checks.sh`. It runs in the job's worktree like
+`checks.sh` and also gets `FACTORY_BASE` (for example `origin/main`), the ref to diff
+against. When it can't tell which tests apply, fall back to the full checks:
+
+```bash
+#!/usr/bin/env bash
+set -euo pipefail
+full() { exec bash "$(dirname "$0")/checks.sh"; }
+[ -n "${FACTORY_BASE:-}" ] || full
+changed=$(git diff --name-only "$FACTORY_BASE"...HEAD) || full
+tests=$(printf '%s\n' "$changed" | grep -E '^tests/.*\.py$' || true)
+[ -n "$tests" ] || full
+python -m pytest -q $tests
+```
+
+Adapt the test selection to the project (for example map `src/foo.py` to
+`tests/test_foo.py`, or use the test runner's own "changed since" option).
+
 **`factory/serve.sh`** (only when the project has e2e, API or UAC tests that need the
 app running). The gate starts the job's branch locally with it, runs qa-review against
 `http://127.0.0.1:$PORT`, and stops it. Replace the placeholder with the command that
@@ -127,8 +150,9 @@ logs the wait and when it polls again in `run.log`, and carries on (see `limit_w
   report saved in the round folder and summarised on the PR. It needs Node with
   `@playwright/test` in the project, and `host` set to `"local"` (with a real
   `factory/serve.sh`) or to a URL; with no host the gate fails.
-- `protected_paths`: keep the factory entries. Add a path only when no job should ever
-  change it. Don't add tests.
+- `protected_paths`: keep the factory entries (they cover `factory/checks.sh` and the
+  optional `factory/checks-quick.sh`). Add a path only when no job should ever change
+  it. Don't add tests.
 - `ports.base`: move it if the project already uses ports 5100–5199.
 - `notify`: off by default (`command: null`). Set `command` to a script the factory
   runs when a job enters one of `stages` (default: `spec-review`, `needs-info`,

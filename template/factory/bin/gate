@@ -4,11 +4,14 @@
 Usage:
   gate <job-id>            write round-N/checks.md; exit 0 on PASS, 1 on FAIL
   gate <job-id> --merge    same, as round-N/merge-checks.md (job merge runs it)
-  gate --hook              builder Stop hook (Claude Code): run the checks once, exit 2 on failure
+  gate --hook              builder Stop hook (Claude Code): run the checks once, exit 2 on failure.
+                           It runs factory/checks-quick.sh when that file exists and is executable
+                           (with FACTORY_BASE=origin/<base_branch>), else factory/checks.sh.
 
 PASS needs all three:
   1. the main checkout's factory/checks.sh exits 0 in the worktree (a branch can't
-     change the checks it is judged by);
+     change the checks it is judged by). The gate always runs the full checks.sh, never
+     checks-quick.sh: the hook's quick run is only an early signal;
   2. no existing file under config.json `protected_paths` was modified or deleted;
   3. qa-review (when installed) doesn't return a failing verdict. Its report and its
      review packet are saved next to checks.md for the reviewers. With qa_review mode
@@ -22,6 +25,7 @@ report and uac.json (one result per UAC) are saved next to checks.md.
 
 import fnmatch
 import json
+import os
 import shutil
 import sys
 import time
@@ -33,6 +37,7 @@ from factory_core import events, integrations, serve  # noqa: E402
 from factory_core.common import CONFIG, FACTORY, JOBS, Refused, run, write_atomic  # noqa: E402
 
 CHECKS = FACTORY / "checks.sh"
+QUICK = FACTORY / "checks-quick.sh"
 TAIL = 80
 
 
@@ -48,8 +53,12 @@ def git(worktree, *args):
     return res.stdout
 
 
+def base_ref():
+    return f"origin/{CONFIG.get('base_branch', 'main')}"
+
+
 def protected_changes(worktree):
-    diff = git(worktree, "diff", "--name-status", f"origin/{CONFIG.get('base_branch', 'main')}...HEAD")
+    diff = git(worktree, "diff", "--name-status", f"{base_ref()}...HEAD")
     hits = []
     for line in diff.splitlines():
         status, *paths = line.split("\t")
@@ -61,9 +70,9 @@ def protected_changes(worktree):
     return hits
 
 
-def run_checks(worktree):
+def run_checks(worktree, script=CHECKS, env=None):
     start = time.monotonic()
-    res = run(["bash", str(CHECKS)], cwd=Path(worktree), check=False)
+    res = run(["bash", str(script)], cwd=Path(worktree), check=False, env=env)
     return res.returncode, res.stdout + res.stderr, int(time.monotonic() - start)
 
 
@@ -189,10 +198,14 @@ def hook():
         sys.exit(0)
     job_id = prompt.split("Job: ", 1)[1].split(".", 1)[0]
     job = json.loads((JOBS / job_id / "job.json").read_text())
-    code, log, _ = run_checks(job["worktree"])
+    if QUICK.is_file() and os.access(QUICK, os.X_OK):
+        script, env = QUICK, dict(os.environ, FACTORY_BASE=base_ref())
+    else:
+        script, env = CHECKS, None
+    code, log, _ = run_checks(job["worktree"], script, env)
     if code != 0:
         tail = "\n".join(log.rstrip().splitlines()[-40:])
-        print(f"factory/checks.sh fails in your worktree (exit {code}). The gate will reject this build. "
+        print(f"factory/{script.name} fails in your worktree (exit {code}). The gate will reject this build. "
               f"Fix it, or write STATUS: BLOCKED in build.md if you can't.\n\n{tail}", file=sys.stderr)
         sys.exit(2)
 
