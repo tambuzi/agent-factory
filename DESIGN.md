@@ -17,6 +17,7 @@ closing the learning loop through them.
 | State | `factory/jobs/<id>/` | `job.json` plus every agent's file. Gitignored. |
 | Spine | `factory/bin/job`, `gate`, `route`, `learn` | Deterministic. `job` is the only writer of `job.json` and refuses illegal moves. |
 | Integrations | `factory_core/integrations.py` | graphskill, agenticOS, qa-review: detected, optional, never fatal unless required. |
+| Forge | `factory_core/forge.py`, `factory/bin/pr` | Every PR operation: GitHub through `gh`, GitLab merge requests through `glab`, from config `forge`. |
 | Exit | the PR | Merging it is the approval. |
 
 ## Task sources
@@ -140,6 +141,28 @@ build step, intake accepts it whole (`RESCOPED: no`) and ends `## Scope` with a
 the suggestion, and the spec check stays the only thing that enforces the format.
 
 ## Decisions
+
+**PRs go through a forge layer.** `factory_core/forge.py` gives one object per process
+with the PR operations the factory uses (find, view, edit body, comment, ready, close,
+merge, list comments, operator, write access, open a draft), normalising PR states to
+`OPEN`, `MERGED` and `CLOSED`. The GitHub backend makes the same `gh pr …` calls as
+before. The GitLab backend uses `glab mr …` and `glab api`, maps `squash`/`rebase`/`merge`
+to `--squash`/`--rebase`/nothing, pins merges with `--sha <approved_sha>`, merges now or
+fails (`--auto-merge=false`: it never leaves merge-when-pipeline-succeeds set on the MR)
+and checks the MR is merged afterwards. Every `glab` call is pinned to `origin`'s project,
+resolved once from `origin`'s configured URL (the same URL detection reads): `-R
+https://<host>/<path>` on `glab mr …`, and `projects/<url-encoded path>/…` with `--hostname
+<host>` on `glab api` (an http(s) origin keeps its port in `<host>`, an ssh port is
+dropped). glab's own choice of remote is never used, so an `upstream` or fork
+remote next to `origin` can't change which project's MRs, notes or members the factory
+reads. When `origin` isn't a GitLab project URL, the GitLab backend refuses to start.
+These `glab` calls are checked against the fake `glab` in `tests/`; a smoke test on a real
+GitLab project is still pending, so try `auto_merge` there by hand before relying on it.
+`forge: "auto"` matches `origin`'s host exactly (`gitlab.com` or
+`gitlab_host`), so a GitHub path such as `github.com/gitlab.com/x` stays GitHub. The
+builder opens its PR through `factory/bin/pr`, which takes the branch and base as
+arguments and never loads `job.json`: the driver holds the job's lock while the builder
+runs. `jobs.py` keeps the field names (`pr`, `pr_url`) and says "PR" on both forges.
 
 **One role file, two runtimes.** Claude Code subagents and Kiro CLI agents describe the
 same thing in different formats: a prompt, a model, a tool list, MCP servers. Writing
@@ -322,8 +345,8 @@ spec writer revises). Product decisions then surface before any code, not at the
 approver.
 
 **Waiting jobs can be steered by comment.** `job queue` reads the comments on the
-task of every job in `spec-review`, `needs-human` or `ready` (and, on GitHub, on its
-PR) and acts on those starting `/factory`: `/factory approve` approves a spec,
+task of every job in `spec-review`, `needs-human` or `ready` (and on its PR, a GitLab MR
+on a GitLab repo) and acts on those starting `/factory`: `/factory approve` approves a spec,
 `/factory reject <reason>` rejects, anything else is feedback. They go through the
 same `approve_spec`, `reject` and `feedback` functions as the CLI, so `TRANSITIONS`
 and the concurrency limit still decide; a command that would start a running stage
@@ -350,6 +373,15 @@ A command counts only if all of these hold:
   notice, and the job's other comments are still handled, so one bad comment can't jam
   steering. This widening applies only to commands: intake replies and
   `issue.md` still trust only the author and the operator.
+- on a GitLab MR the rule is by numeric user id, never by username or display name.
+  System notes (`"system": true`) and notes starting with `<!-- factory -->` are skipped
+  entirely. A note's `author.id` is trusted when it equals the operator's id
+  (`glab api user`) or when `glab api projects/<origin's project>/members/all/<id>` gives an
+  `access_level` of 30 or more (Developer and up, inherited group membership included).
+  It looks up only positive integer ids, only for commands that survive the other checks,
+  once per id per process. Any failure (non-zero exit, 404, bad JSON, no
+  `access_level`) means untrusted. No task author is added on GitLab. `username` is used
+  only for the `@who` in messages. Note text is data, exactly as on GitHub.
 
 No replay: each comment considered gets a sha256 fingerprint (where, author, time,
 body) recorded in `job.json` `steer.handled`, so it acts at most once even if the job
@@ -438,7 +470,7 @@ data: only `feedback` and `reject` read `text`, which goes to the script's stdin
 ends up in a `feedback-<k>.md`, `spec-feedback-<k>.md` or `rejection.md`. `job merge-pr`
 is the human's merge: only from `ready`, it un-drafts and merges the PR with
 `merge_method`, pinned to `approved_sha` when the job has one, deletes the remote branch
-and moves the job to `merged`; when GitHub refuses, it exits non-zero with GitHub's reason and leaves the job `ready`, untouched.
+and moves the job to `merged`; when the forge refuses, it exits non-zero with its reason and leaves the job `ready`, untouched.
 `sync` lists the human's note files (`spec-approval.md`, `spec-feedback-*.md`,
 `feedback-*.md`) in `job.json` `notes`, so the board can show them without a directory
 listing. Reads need the loopback Host too: every GET and HEAD (the page, static files

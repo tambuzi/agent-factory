@@ -131,12 +131,13 @@ elif role == "builder":
     git("add", *paths)
     git("commit", "-q", "-m", f"round {n}", "--allow-empty")
     git("push", "-q", "-u", "origin", branch)
-    has_pr = subprocess.run(["gh", "pr", "view", branch], capture_output=True).returncode == 0
+    pr = f"{field('Main checkout')}/factory/bin/pr"
+    has_pr = subprocess.run([pr, "exists", branch], capture_output=True).returncode == 0
     if not has_pr:
         prefix = re.search(r'PR title prefix: "(.*?)"\.', prompt).group(1)
         link = re.search(r'PR body first line: "(.*?)"\.', prompt).group(1)
-        subprocess.run(["gh", "pr", "create", "--draft", "--base", "main", "--head", branch,
-                        "--title", prefix + "Add feature", "--body", link], check=True, capture_output=True)
+        subprocess.run([pr, "open", "--base", "main", "--head", branch, "--title", prefix + "Add feature"],
+                       input=link, text=True, check=True, capture_output=True)
     (job / "build.md").write_text(f"STATUS: READY\n\n# Build\n\n## Summary\n- round {n}\n")
     print("STATUS: READY")
 elif role.startswith("reviewer-") and role[len("reviewer-"):] in sc.get("reply_only", []):

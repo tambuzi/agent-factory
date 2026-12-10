@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check the factory's install: tools, runtimes, integrations, rendered agents, config.
+"""Check the factory's install: tools, the forge, runtimes, integrations, rendered agents, config.
 
 Usage: doctor
 Exit 1 when something required is missing; warnings don't fail.
@@ -13,7 +13,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 
-from factory_core import integrations  # noqa: E402
+from factory_core import forge, integrations  # noqa: E402
 from factory_core.common import CONFIG, FACTORY, REPO, Refused  # noqa: E402
 from factory_core.render import load_roles, stale  # noqa: E402
 
@@ -39,8 +39,19 @@ def main():
     line("ok" if sys.version_info >= (3, 9) else "FAIL", "python3", sys.version.split()[0])
     ok, out = cmd_ok(["git", "-C", str(REPO), "remote", "get-url", "origin"])
     line("ok" if ok else "FAIL", "git origin", out)
-    ok, out = cmd_ok(["gh", "auth", "status"])
-    line("ok" if ok else "FAIL", "gh auth", out)
+    auto = (CONFIG.get("forge") or "auto") == "auto"
+    try:
+        name = forge.detect(CONFIG, forge.origin_url() if auto else None)
+        line("ok", "forge", f"{name} ({'from origin' if auto else 'from config'})")
+    except Refused as e:
+        name = None
+        line("FAIL", "forge", str(e))
+    if name == "gitlab":
+        ok, out = cmd_ok(["glab", "auth", "status"])
+        line("ok" if ok else "FAIL", "glab auth", out)
+    else:
+        ok, out = cmd_ok(["gh", "auth", "status"])
+        line("ok" if ok else "FAIL", "gh auth", out)
 
     used = {CONFIG.get("runtime", {}).get("default", "claude"), *CONFIG.get("runtime", {}).get("roles", {}).values()}
     for rt in ("claude", "kiro"):

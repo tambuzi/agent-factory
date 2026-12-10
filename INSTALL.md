@@ -10,7 +10,11 @@ example `~/Projects/agent-factory`); call it `<kit>`.
 Stop and tell the user if any of these fail:
 
 - It's a git repo with an `origin` on GitHub, and `gh auth status` shows a user who
-  can push to it and manage its labels.
+  can push to it and manage its labels. On GitLab instead: `glab auth status` shows a
+  user who can push and open merge requests, and `origin` is the GitLab project's URL
+  (`https://<host>/<group>/<project>.git` or `git@<host>:<group>/<project>.git`): every
+  `glab` call is pinned to it. Install without `--labels` (the labels are
+  GitHub-only), then set `sources.github.enabled` to `false` in `factory/config.json`.
 - Its default branch exists on `origin`.
 - `python3 --version` is 3.9 or later.
 - At least one runtime: `claude --version` (Claude Code) or `kiro-cli --version` (Kiro).
@@ -74,6 +78,11 @@ logs the wait and when it polls again in `run.log`, and carries on (see `limit_w
 
 **`factory/config.json`.**
 
+- `"forge"` (default `"auto"`): where PRs live. `"auto"` picks GitLab when `origin`'s
+  host is `gitlab.com` or `gitlab_host`, else GitHub; `"github"` or `"gitlab"` forces one.
+  `factory/bin/doctor` prints which one it found and checks `gh auth` or `glab auth`.
+- `gitlab_host` (default `null`): the host of a self-managed GitLab (for example
+  `"git.acme.io"`), matched exactly against `origin`'s host when `forge` is `"auto"`.
 - `merge_method`: one the repo allows
   (`gh api repos/{owner}/{repo} --jq '{allow_merge_commit, allow_squash_merge, allow_rebase_merge}'`).
 - `sources`: GitHub and the local inbox are on by default. For Jira, re-run the

@@ -126,9 +126,11 @@ criterion is wrong or can't be tested, write `STATUS: BLOCKED` and say which one
 - Stage explicit paths, never `git add -A`. Leave the tree clean: `git status
   --porcelain` prints nothing when you finish.
 - Push with `git push -u origin <branch>`. Push only the job branch.
-- If the branch has no PR yet (`gh pr view <branch>` fails), open it as a draft:
-  `gh pr create --draft --base <base> --head <branch> --title "<PR title prefix><spec title>" --body "<PR body first line>"`
-  followed by a blank line and your Summary. The prompt gives the prefix and the first
+- If the branch has no PR yet (`<main checkout>/factory/bin/pr exists <branch>` exits 1),
+  open it as a draft on the repo's forge (a GitHub PR or a GitLab MR) with
+  `<main checkout>/factory/bin/pr open --base <base> --head <branch> --title "<PR title prefix><spec title>"`,
+  `<base>` without `origin/`. Pass the body on stdin: the PR body first line, a blank line
+  and your Summary. The prompt gives the prefix and the first
   line; they link the PR to its task (`Closes #12` for GitHub, the ticket key for Jira). Once it exists, just push. Never mark
   the PR ready and never merge it.
 

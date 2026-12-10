@@ -40,7 +40,9 @@ factory/bin/job queue                              # what would run, across sour
 factory/bin/job summary                            # every job: stage, PR, cost, time
 factory/bin/sources status                         # each source and how many tasks are ready
 factory/bin/dashboard                              # web view + "New task" form + job actions: http://127.0.0.1:8765/
-factory/bin/doctor                                 # tools, runtimes, sources, integrations, rendered agents
+factory/bin/doctor                                 # tools, forge, runtimes, sources, integrations, rendered agents
+factory/bin/pr exists <branch>                     # the builder's PR step: is there an open PR/MR (GitHub or GitLab)
+factory/bin/pr open --base main --head <branch> --title <t>   # open a draft PR/MR, body on stdin
 ```
 
 Kiro agents are `factory-<role>` in `.kiro/agents/`, rendered from `factory/roles/` by
@@ -110,8 +112,9 @@ Everything goes through the scripts:
   stdin, then run the driver for that task.
 - **Reject a waiting job**: `factory/bin/job reject <task>` with the reason on stdin.
 - **Merge a ready job's PR when the user asks**: `factory/bin/job merge-pr <task>`. It
-  merges only the approved commit (`--match-head-commit <approved_sha>`) with
-  `merge_method` and moves the job to merged; if GitHub refuses (for example because the
+  merges only the approved commit with `merge_method` (`gh pr merge --match-head-commit
+  <approved_sha>` on GitHub, `glab mr merge --sha <approved_sha> --auto-merge=false` on GitLab, by config
+  `forge`) and moves the job to merged; if the forge refuses (for example because the
   branch moved after approval), it prints why and the job stays `ready`.
 - **The dashboard** (`factory/bin/dashboard`) has the same actions in its job dialog:
   approve spec, send feedback, reject, merge PR, and Accept on a posted suggestion. Each
@@ -126,8 +129,8 @@ Everything goes through the scripts:
   timeline, with the job's flow (steps, rounds, what's running now), updated live from
   `GET /api/jobs/<job>/events` (or polled every 2 s as a static file).
 - **Steering by comment**: people can also comment `/factory approve`,
-  `/factory reject <reason>` or `/factory <feedback>` on a waiting job's task or, on
-  GitHub, its PR. `factory/bin/job queue` (and so `factory/bin/run`) acts on it and may
+  `/factory reject <reason>` or `/factory <feedback>` on a waiting job's task or its
+  PR (a GitLab MR on a GitLab repo). `factory/bin/job queue` (and so `factory/bin/run`) acts on it and may
   turn a `wait` row into `resume` or `skip`; the factory confirms it on the task.
 - **Suggestions**: `/factory <feedback>` from someone who can't steer the job becomes a
   `triage` queue row (`suggestion <k> from <who>`). `factory/bin/run` handles it; by
@@ -147,5 +150,5 @@ Everything goes through the scripts:
 - `notify` in `factory/config.json` (the command run when a job waits or ends, logged to
   the job's `notify.log`) is the user's. Never set or edit it.
 - The factory pushes only `factory/*` branches and merges only through
-  `factory/bin/job merge` when `auto_merge` is on, or `factory/bin/job merge-pr` when the
+  `factory/bin/job merge` (`gh pr merge` or `glab mr merge`, by `forge`) when `auto_merge` is on, or `factory/bin/job merge-pr` when the
   user asks to merge a ready job. It never deploys.
