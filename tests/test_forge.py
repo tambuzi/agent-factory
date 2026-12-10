@@ -108,6 +108,73 @@ def test_forge_bin_pr_refuses_a_bad_forge(project):
     assert res.returncode == 2 and "bogus" in res.stderr
 
 
+
+# ---- only PRs from origin's own repository ------------------------------------------
+
+
+BRANCH = "factory/001-add-a-feature-file"  # the branch of the first job for issue 1
+
+
+def seed_pr(project, n, head, **fields):
+    s = project.gh_state()
+    s["prs"][str(n)] = dict({"head": head, "base": "main", "title": "fork", "body": "", "state": "OPEN",
+                             "isDraft": False, "comments": []}, **fields)
+    project.state.write_text(json.dumps(s))
+
+
+def test_forge_github_fork_pr_on_the_job_branch_is_not_adopted(project):
+    seed_pr(project, 7, BRANCH, isCrossRepository=True, headRepositoryOwner={"login": "evil"})
+    project.add_issue(1)
+    out = project.bin("run", "--issue", "1").stdout
+    [job_id] = project.jobs()
+    job = project.job(job_id)
+    assert job["branch"] == BRANCH and job["stage"] == "ready", out
+    gh = project.gh_state()
+    ours = [n for n, p in gh["prs"].items() if n != "7" and p["head"] == BRANCH]
+    assert ours and job["pr"] == int(ours[0]) != 7
+    assert job["pr_url"] == f"https://github.test/o/r/pull/{ours[0]}"
+    assert gh["prs"]["7"]["comments"] == [], "the fork PR is never touched"
+    lists = [c for c in gh["calls"] if c[:2] == ["pr", "list"]]
+    assert lists and all(c[c.index("--json") + 1] == "number,url,isCrossRepository,headRepositoryOwner"
+                         for c in lists)
+
+
+@pytest.mark.parametrize("fields, found", [
+    ({"isCrossRepository": True, "headRepositoryOwner": {"login": "evil"}}, False),
+    ({"isCrossRepository": False, "headRepositoryOwner": {"login": "o"}}, True),
+    ({"isCrossRepository": False, "headRepositoryOwner": {"login": "O"}}, True),
+    ({"isCrossRepository": False, "headRepositoryOwner": {"login": "evil"}}, False),
+    ({"isCrossRepository": None}, False),
+    ({"headRepositoryOwner": None}, False),
+    ({"isCrossRepository": "false"}, False),
+    ({"headRepositoryOwner": {}}, False),
+    ({"headRepositoryOwner": {"login": None}}, False),
+])
+def test_forge_github_pr_exists_only_for_origin_prs(project, fields, found):
+    seed_pr(project, 7, "factory/x", **fields)
+    assert project.bin("pr", "exists", "factory/x", check=False).returncode == (0 if found else 1)
+    [call] = [c for c in project.gh_state()["calls"] if c[:2] == ["pr", "list"]]
+    assert call[call.index("--json") + 1] == "number,url,isCrossRepository,headRepositoryOwner"
+
+
+OWN = """
+import json, sys
+from factory_core.forge import GitHub
+print(json.dumps([GitHub._own(p) for p in json.loads(sys.argv[1])]))
+"""
+
+
+def test_forge_github_skips_prs_missing_fields(tmp_path):
+    ok = {"number": 1, "url": "https://github.test/o/r/pull/1", "isCrossRepository": False,
+          "headRepositoryOwner": {"login": "o"}}
+    cases = [ok] + [{k: v for k, v in ok.items() if k != drop}
+                    for drop in ("url", "isCrossRepository", "headRepositoryOwner")]
+    cases += [dict(ok, url="https://github.test/pull/1"), dict(ok, url=None),
+              dict(ok, headRepositoryOwner="o"), dict(ok, headRepositoryOwner={"login": ""})]
+    res = sh([sys.executable, "-c", OWN, json.dumps(cases)], tmp_path, {"PYTHONPATH": str(LIB)})
+    assert json.loads(res.stdout) == [True] + [False] * (len(cases) - 1)
+
+
 # ---- doctor ----------------------------------------------------------------------
 
 

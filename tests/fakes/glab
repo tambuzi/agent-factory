@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """A fake `glab` for the factory's tests. State lives in $FAKE_GLAB_STATE (JSON):
 operator {id, username}, mrs keyed by iid, members {user id: access level or "404"}, calls,
-new_mr: fields every MR created from now on starts with, and project ("gitlab.test/g/p" by
-default): origin's project. Every `mr` call must carry `-R https://<project>` and every `api`
+new_mr: fields every MR created from now on starts with, project ("gitlab.test/g/p" by
+default): origin's project, and project_id (1 by default): its id, the source and target
+project id of every MR created. Every `mr` call must carry `-R https://<project>` and every `api`
 call `--hostname <host>` (and `projects/<url-encoded path>/…`), or the fake fails it."""
 
 import json
@@ -77,12 +78,14 @@ def main(a):
         mrs[iid] = {"iid": int(iid), "source_branch": opt(a, "--source-branch"),
                     "target_branch": opt(a, "--target-branch"), "title": opt(a, "--title"),
                     "description": opt(a, "--description"), "state": "opened", "draft": "--draft" in a,
+                    "source_project_id": s.get("project_id", 1), "target_project_id": s.get("project_id", 1),
                     "web_url": f"https://{s.get('project', 'gitlab.test/g/p')}/-/merge_requests/{iid}", "notes": []}
         mrs[iid].update(s.get("new_mr") or {})  # e.g. a head_sha or merge_error for MRs opened mid-run
         print(mrs[iid]["web_url"])
     elif a[:2] == ["mr", "list"]:
         branch = opt(a, "--source-branch")
-        out([{k: m[k] for k in ("iid", "state", "web_url", "source_branch")}
+        out([{k: m.get(k) for k in ("iid", "state", "web_url", "source_branch", "source_project_id",
+                                    "target_project_id")}
              for m in mrs.values() if m["source_branch"] == branch and m["state"] == "opened"])
     elif a[:2] == ["mr", "view"]:
         if a[2] not in mrs:

@@ -2,6 +2,8 @@
 
 import json
 
+import pytest
+
 from conftest import sh
 
 MARKER = "<!-- factory -->"
@@ -79,6 +81,50 @@ def test_gitlab_bin_pr_exists_and_open(project):
     assert out.stdout.strip() == mr["web_url"] and mr["draft"] is True
     assert (mr["source_branch"], mr["target_branch"], mr["title"], mr["description"]) == ("feat", "main", "T", "Body")
     assert project.bin("pr", "exists", "feat", check=False).returncode == 0
+
+
+
+# ---- only MRs from origin's own project --------------------------------------------
+
+
+def seed_mr(project, iid, branch, **fields):
+    s = project.glab_state()
+    s["mrs"][str(iid)] = dict({"iid": iid, "source_branch": branch, "target_branch": "main", "title": "fork",
+                               "description": "", "state": "opened", "draft": False,
+                               "web_url": f"https://gitlab.test/g/p/-/merge_requests/{iid}", "notes": []},
+                              **fields)
+    project.set_glab_state(s)
+
+
+def test_gitlab_fork_mr_on_the_job_branch_is_not_adopted(project):
+    on_gitlab(project)
+    branch = "factory/001-add-a-feature-file"
+    seed_mr(project, 1, branch, source_project_id=99, target_project_id=1)
+    job_id, out = run_task(project)
+    job = project.job(job_id)
+    assert job["branch"] == branch and job["stage"] == "ready", out
+    mrs = project.glab_state()["mrs"]
+    assert set(mrs) == {"1", "2"} and mrs["2"]["source_branch"] == branch
+    assert mrs["2"]["source_project_id"] == mrs["2"]["target_project_id"] == 1
+    assert job["pr"] == 2 and job["pr_url"] == mrs["2"]["web_url"]
+    assert mrs["1"]["notes"] == [], "the fork MR is never touched"
+
+
+@pytest.mark.parametrize("fields, found", [
+    ({"source_project_id": 99, "target_project_id": 1}, False),
+    ({"source_project_id": 1, "target_project_id": 1}, True),
+    ({"target_project_id": 1}, False),
+    ({"source_project_id": 1}, False),
+    ({}, False),
+    ({"source_project_id": "1", "target_project_id": "1"}, False),
+    ({"source_project_id": True, "target_project_id": True}, False),
+    ({"source_project_id": 1, "target_project_id": True}, False),
+    ({"source_project_id": 0, "target_project_id": 0}, False),
+])
+def test_gitlab_pr_exists_only_for_origin_mrs(project, fields, found):
+    on_gitlab(project)
+    seed_mr(project, 1, "factory/x", **fields)
+    assert project.bin("pr", "exists", "factory/x", check=False).returncode == (0 if found else 1)
 
 
 # ---- Criterion 5: sub-task progress in the MR description ---------------------------
