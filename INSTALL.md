@@ -69,7 +69,8 @@ by all jobs, keep `concurrency: 1` or make sure jobs don't trip over each other'
 detached `run --poll S` (default 60s) that keeps picking up new tasks after the terminal
 closes. `factory/bin/run --status` says whether it's alive; `factory/bin/run --stop` stops
 it. Its pid file and log are `factory/run/run.pid` and `factory/run/run.log`; the folder
-ignores itself in git. Pair it with `limit_wait_sec` so a usage limit doesn't end it.
+ignores itself in git. A usage limit doesn't end it: by default it waits 30 minutes,
+logs the wait and when it polls again in `run.log`, and carries on (see `limit_wait_sec`).
 
 **`factory/config.json`.**
 
@@ -92,10 +93,11 @@ ignores itself in git. Pair it with `limit_wait_sec` so a usage limit doesn't en
 - `spec_approval`: `true` parks every job after the spec (`spec-review`) until someone
   runs `factory/bin/job approve-spec <task>` or sends changes with `job feedback`. Off
   by default; turn it on while the team is learning to trust the factory.
-- `limit_wait_sec` (default `null`): with `null` a usage or rate limit stops
-  `factory/bin/run` with exit 3. Set it to seconds (e.g. `1800`) and a polling run
-  (`--poll` or `--background`) waits that long instead, then resumes the stopped jobs.
-  One-shot runs (`--task`, `--issue`, no `--poll`) still exit 3.
+- `limit_wait_sec` (default `null`): how long a polling run waits out a usage or rate
+  limit before it polls again and resumes the stopped jobs. `null` means 1800 seconds for
+  a `--background` run and "stop with exit 3" for a foreground `run --poll`. A positive
+  number applies to both; `0` makes both stop with exit 3. One-shot runs (`--task`,
+  `--issue`, no `--poll`) always exit 3.
 - `steer.untrusted`: what happens to a `/factory <feedback>` comment from someone who
   can't steer the job. `"triage"` (default) queues it as a numbered suggestion for the
   triage agent (confined by `factory/bin/triage-guard`); a trusted person accepts a posted one with `/factory accept`.

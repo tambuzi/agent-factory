@@ -23,9 +23,9 @@ factory, run the headless driver in the terminal and report what it prints. Each
 verdict), or its reply when it wrote none. When `factory/bin/run` exits 3 and ends with
 `limit reached ...; resume with factory/bin/run --task <key>`, the account hit a usage
 or rate limit: don't run anything else, and tell the user to run that command later
-(the job resumes from the same stage). A polling run (`--poll`, `--background`) with
-`limit_wait_sec` set in `config.json` instead logs `waiting <N>s before polling again`
-and carries on.
+(the job resumes from the same stage). A `--background` run (and a `--poll` run when
+`limit_wait_sec` in `config.json` is a positive number) instead logs `waiting <N>s before
+polling again (at <time>)` and carries on; for background runs the default wait is 1800s.
 
 ## Commands
 

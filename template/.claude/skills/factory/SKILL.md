@@ -23,8 +23,9 @@ It runs this same pipeline with the same scripts, so either can resume the other
 When the user wants the factory to keep working after the terminal closes, run
 `factory/bin/run --background [--poll S]` (a detached polling run, log in
 `factory/run/run.log`); `factory/bin/run --status` reports it and `factory/bin/run --stop`
-stops it, leaving its jobs resumable. With `limit_wait_sec` set in `config.json`, a
-polling run waits out a usage limit instead of exiting 3.
+stops it, leaving its jobs resumable. A background run waits out a usage limit (1800s
+by default, or `limit_wait_sec` from `config.json`; `0` stops) instead of exiting 3; a
+foreground `run --poll` does so only when `limit_wait_sec` is a positive number.
 
 ## Task sources
 

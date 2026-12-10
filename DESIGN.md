@@ -273,11 +273,16 @@ this process (reviewers already running finish and keep their files), advances
 nothing, skips the final source sync and summary, and ends with one line, `limit
 reached (resets <when>); resume with factory/bin/run --task <key>`, and exit code 3.
 Running that command later resumes the job from the same stage: nothing needs
-clearing. The one exception is `limit_wait_sec` (default `null`): when it is a positive
-number and the run is polling (`--poll`, no `--task`), the loop waits until no job is
-still active, prints `limit reached (resets <when>); waiting <N>s before polling again`,
+clearing. The exception is a polling run (`--poll`, no `--task`) with a wait
+(`driver.limit_wait`): `limit_wait_sec` when it is a positive number, or 1800 seconds
+when it is `null` and the run is a `--background` one, whose whole point is to keep
+taking tasks unattended (`0` always stops). The loop waits until no job is still active,
+prints `limit reached (resets <when>); waiting <N>s before polling again (at <time>)`,
 sleeps, clears the limit and polls again. Jobs the limit stopped left the run's `seen`
-set, so that poll resumes them.
+set, so that poll resumes them. A foreground run with the default config keeps the exit
+3: someone is watching it and can resume it. The background child learns it is one from
+`FACTORY_BACKGROUND=1`, which `--background` sets and the child removes before it starts
+agents.
 
 **The background run is a detached poller.** `factory/bin/run --background` starts
 `factory/bin/run --poll S` with `start_new_session=True`, stdin from `/dev/null` and its

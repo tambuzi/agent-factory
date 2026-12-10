@@ -138,9 +138,10 @@ After updating the factory, restart `factory/bin/dashboard`: a server started be
 update runs the old code. The page warns with a banner ("The dashboard server is out of
 date") when it wasn't restarted, and a job action that fails shows its error in the dialog.
 If an agent hits a usage or rate limit, `factory/bin/run` stops the whole run, exits 3
-and prints the `factory/bin/run --task <key>` command that resumes it. With
-`limit_wait_sec` set in `config.json`, a polling run (`--poll` or `--background`) waits
-that many seconds instead and carries on.
+and prints the `factory/bin/run --task <key>` command that resumes it. A `--background`
+run instead waits out the limit (30 minutes by default, logged in `factory/run/run.log`)
+and carries on; `limit_wait_sec` in `config.json` sets the wait, for `--poll` runs too,
+and `0` turns it off.
 The dialog also approves a spec, sends feedback and rejects a waiting job; each button
 runs the matching `factory/bin/job` command.
 
