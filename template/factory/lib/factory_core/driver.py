@@ -379,6 +379,12 @@ def run(task: Optional[str] = None, poll: float = 0) -> int:
                     if f.result() not in ("stopped", "crashed"):
                         seen.discard(issue_n)  # it waits or ended; a later poll may resume it
                 if not active and not done:
+                    wait = CONFIG.get("limit_wait_sec")
+                    if _limit and poll and isinstance(wait, (int, float)) and wait > 0:
+                        say(f"{_limit[0]}; waiting {wait:g}s before polling again")
+                        time.sleep(wait)
+                        _limit.clear()  # jobs it stopped left `seen`, so this poll resumes them
+                        continue
                     if not poll or _limit:
                         break
                     time.sleep(poll)

@@ -6,6 +6,7 @@ import os
 import re
 import subprocess
 import time
+from pathlib import Path
 
 import pytest
 
@@ -118,14 +119,7 @@ def test_the_background_run_picks_up_tasks_added_later(project, bg):
     bg()
     time.sleep(2)
     project.add_issue(1)
-    deadline = time.monotonic() + 120
-    while time.monotonic() < deadline:
-        jobs = project.jobs()
-        if jobs and project.job(jobs[0])["stage"] == "ready":
-            break
-        time.sleep(1)
-    jobs = project.jobs()
-    assert jobs and project.job(jobs[0])["stage"] == "ready", log(project)
+    assert wait_ready(project), log(project)
 
 
 def test_background_refuses_a_single_task(project):
@@ -145,5 +139,58 @@ def test_git_ignores_the_run_folder(project, bg):
 
 def test_help_documents_the_background_commands(project):
     out = project.bin("run", "--help").stdout
-    for word in ("--background", "--status", "--stop", "factory/run/run.pid", "factory/run/run.log"):
+    for word in ("--background", "--status", "--stop", "factory/run/run.pid", "factory/run/run.log", "limit_wait_sec"):
         assert word in out
+
+
+def wait_ready(project, seconds=120):
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        jobs = project.jobs()
+        if jobs and project.job(jobs[0])["stage"] == "ready":
+            return True
+        time.sleep(1)
+    return False
+
+
+def last_line(res):
+    return res.stdout.strip().splitlines()[-1]
+
+
+def test_a_background_run_waits_out_a_usage_limit(project, bg):
+    project.config(limit_wait_sec=1)
+    project.scene(limit={"builder": 1})
+    project.add_issue(1)
+    bg()
+    assert wait_ready(project), log(project)
+    assert "limit reached (resets 3am); waiting 1s before polling again" in log(project)
+    res = project.bin("run", "--status", check=False)
+    assert res.returncode == 0, res.stdout + log(project)
+
+
+def test_a_polling_run_still_stops_on_a_limit_by_default(project):
+    project.scene(limit={"builder": 1})
+    project.add_issue(1)
+    res = project.bin("run", "--poll", "1", check=False)
+    assert res.returncode == 3, res.stdout + res.stderr
+    assert last_line(res) == "limit reached (resets 3am); resume with factory/bin/run --task gh:1"
+
+
+def test_a_one_shot_run_still_stops_on_a_limit_with_a_wait_set(project):
+    project.config(limit_wait_sec=1)
+    project.scene(limit={"builder": 1})
+    project.add_issue(1)
+    res = project.bin("run", "--issue", "1", check=False)
+    assert res.returncode == 3, res.stdout + res.stderr
+    assert last_line(res) == "limit reached (resets 3am); resume with factory/bin/run --task gh:1"
+    assert "waiting" not in res.stdout
+
+
+def test_config_and_docs_describe_the_background_run():
+    kit = Path(__file__).resolve().parents[1]
+    assert json.loads((kit / "template" / "factory" / "config.json").read_text())["limit_wait_sec"] is None
+    for doc in ("README.md", "INSTALL.md", "DESIGN.md", "docs/PLAN.md", "template/.claude/skills/factory/SKILL.md",
+                "template/.kiro/steering/factory.md"):
+        text = (kit / doc).read_text()
+        for word in ("--background", "--status", "--stop", "limit_wait_sec"):
+            assert word in text, f"{doc} doesn't mention {word}"
