@@ -124,6 +124,7 @@ def project(tmp_path):
                CLAUDE_CONFIG_DIR=str(tmp_path / "claude-config"),
                GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t")
     env.pop("FACTORY_RUNTIME", None)
+    env.pop("FACTORY_BACKGROUND", None)
     sh(["git", "init", "-q", "--bare", "-b", "main", origin], tmp_path)
     sh(["git", "clone", "-q", origin, root], tmp_path)
     (root / "README.md").write_text("# demo\n")

@@ -15,6 +15,7 @@ import sys
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import List, Optional, Tuple
 
@@ -51,6 +52,22 @@ class Limit(Exception):
 
 
 _limit: List[Limit] = []  # the first limit this process saw; once set, no agent starts
+
+BACKGROUND_LIMIT_WAIT_SEC = 1800  # what `limit_wait_sec: null` means for a `run --background`
+
+
+def limit_wait(background: bool = False) -> float:
+    """Seconds a polling run waits out a usage limit; 0 means stop with exit 3.
+
+    `limit_wait_sec` from config.json wins when it is a number (0 stops). When it is null
+    or absent, a background run waits BACKGROUND_LIMIT_WAIT_SEC and a foreground one stops.
+    """
+    wait = CONFIG.get("limit_wait_sec")
+    if wait is None and background:
+        wait = BACKGROUND_LIMIT_WAIT_SEC
+    if isinstance(wait, bool) or not isinstance(wait, (int, float)) or wait <= 0:
+        return 0
+    return float(wait)
 
 
 def must(name: str, *args: str) -> str:
@@ -331,7 +348,7 @@ def triage(row: List[str], tried: set) -> None:
         say(out)
 
 
-def run(task: Optional[str] = None, poll: float = 0) -> int:
+def run(task: Optional[str] = None, poll: float = 0, background: bool = False) -> int:
     touched: List[str] = []
     tried: set = set()  # suggestions triaged (or tried) in this run
     sync_sources(force=True)
@@ -379,6 +396,13 @@ def run(task: Optional[str] = None, poll: float = 0) -> int:
                     if f.result() not in ("stopped", "crashed"):
                         seen.discard(issue_n)  # it waits or ended; a later poll may resume it
                 if not active and not done:
+                    wait = limit_wait(background) if _limit and poll else 0
+                    if wait:
+                        again = (datetime.now(timezone.utc) + timedelta(seconds=wait)).strftime("%Y-%m-%dT%H:%M:%SZ")
+                        say(f"{_limit[0]}; waiting {wait:g}s before polling again (at {again})")
+                        time.sleep(wait)
+                        _limit.clear()  # jobs it stopped left `seen`, so this poll resumes them
+                        continue
                     if not poll or _limit:
                         break
                     time.sleep(poll)

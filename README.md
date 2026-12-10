@@ -128,6 +128,7 @@ GitLab CI.
 ```
 /factory run | /factory run <task> | /factory <anything>   Claude Code
 factory/bin/run [--runtime claude|kiro] [--task KEY] [--poll S]
+factory/bin/run --background [--poll S] | --status | --stop   detached polling run, log in factory/run/run.log
 factory/bin/job queue | summary | show <job> | submit | answer <task> | feedback <task> | reject <task>
 factory/bin/job merge-pr <task>        merge a ready job's PR now (merge_method) and mark it merged
 factory/bin/sources status | sync       task sources; sync runs the Jira courier when needed
@@ -146,7 +147,10 @@ After updating the factory, restart `factory/bin/dashboard`: a server started be
 update runs the old code. The page warns with a banner ("The dashboard server is out of
 date") when it wasn't restarted, and a job action that fails shows its error in the dialog.
 If an agent hits a usage or rate limit, `factory/bin/run` stops the whole run, exits 3
-and prints the `factory/bin/run --task <key>` command that resumes it.
+and prints the `factory/bin/run --task <key>` command that resumes it. A `--background`
+run instead waits out the limit (30 minutes by default, logged in `factory/run/run.log`)
+and carries on; `limit_wait_sec` in `config.json` sets the wait, for `--poll` runs too,
+and `0` turns it off.
 The dialog also approves a spec, sends feedback and rejects a waiting job; each button
 runs the matching `factory/bin/job` command.
 

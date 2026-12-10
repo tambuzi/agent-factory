@@ -2,6 +2,7 @@
   "concurrency": 2,
   "max_rounds": 3,
   "spec_approval": false,
+  "limit_wait_sec": null,
   "steer": {
     "untrusted": "triage",
     "max_suggestions": 5

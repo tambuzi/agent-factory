@@ -20,6 +20,12 @@ never work around it.
 
 Headless alternative (no session needed, Claude or Kiro): `factory/bin/run [--runtime claude|kiro]`.
 It runs this same pipeline with the same scripts, so either can resume the other's jobs.
+When the user wants the factory to keep working after the terminal closes, run
+`factory/bin/run --background [--poll S]` (a detached polling run, log in
+`factory/run/run.log`); `factory/bin/run --status` reports it and `factory/bin/run --stop`
+stops it, leaving its jobs resumable. A background run waits out a usage limit (1800s
+by default, or `limit_wait_sec` from `config.json`; `0` stops) instead of exiting 3; a
+foreground `run --poll` does so only when `limit_wait_sec` is a positive number.
 
 ## Task sources
 
