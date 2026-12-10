@@ -62,10 +62,12 @@ print(json.dumps([forge.project(u) for u in json.loads(sys.argv[1])]))
 def test_forge_project_from_origin_urls(tmp_path):
     urls = ["https://gitlab.com/g/p.git", "git@gitlab.com:g/sub/p.git", "ssh://git@git.acme.io:2222/g/p.git",
             "https://gitlab.com/g/p/", "/tmp/origin.git", "../origin.git", None, "https://gitlab.com/p.git",
-            "https://gitlab.com/g/p;rm -rf.git"]
+            "https://gitlab.com/g/p;rm -rf.git", "https://git.acme.io:8443/g/p.git", "ssh://git@git.acme.io:2222/g/p",
+            "https://git.acme.io:notaport/g/p"]
     res = sh([sys.executable, "-c", PROJECT, json.dumps(urls)], tmp_path, {"PYTHONPATH": str(LIB)})
     assert json.loads(res.stdout) == [["gitlab.com", "g/p"], ["gitlab.com", "g/sub/p"], ["git.acme.io", "g/p"],
-                                      ["gitlab.com", "g/p"], None, None, None, None, None]
+                                      ["gitlab.com", "g/p"], None, None, None, None, None,
+                                      ["git.acme.io:8443", "g/p"], ["git.acme.io", "g/p"], None]
 
 
 def test_forge_detect_refuses_an_unknown_forge(tmp_path):

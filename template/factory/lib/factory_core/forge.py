@@ -37,13 +37,18 @@ def host(url: Optional[str]) -> Optional[str]:
 
 def project(url: Optional[str]) -> Optional[Tuple[str, str]]:
     """(host, path) of a remote URL's project, e.g. ("gitlab.com", "g/sub/p"), or None when the URL
-    has no host or its path isn't a plain group/…/project path."""
+    has no host or its path isn't a plain group/…/project path. An http(s) URL keeps its port in
+    the host ("git.acme.io:8443"), since that is where GitLab's web and API answer; an ssh port
+    is only the ssh port, so it is dropped."""
     url = (url or "").strip()
     h = host(url)
     if not h:
         return None
     try:
-        path = urlsplit(url).path if "://" in url else url.split(":", 1)[1]
+        parts = urlsplit(url) if "://" in url else None
+        path = parts.path if parts else url.split(":", 1)[1]
+        if parts and parts.scheme.lower() in ("http", "https") and parts.port:
+            h = f"{h}:{parts.port}"
     except ValueError:
         return None
     path = path.strip("/")
@@ -177,7 +182,8 @@ class GitLab:
             raise Refused(f"origin ({url or 'not set'}) isn't a GitLab project URL: the factory pins every "
                           "glab call to origin's project")
         self.host, self.path = ref
-        self.repo = f"https://{self.host}/{self.path}"  # a full URL: glab can't read it as a nested group
+        scheme = "http" if (url or "").strip().lower().startswith("http://") else "https"
+        self.repo = f"{scheme}://{self.host}/{self.path}"  # a full URL: glab can't read it as a nested group
         self.api_project = "projects/" + quote(self.path, safe="")
         self._operator: Optional[int] = None
         self._can_write: Dict[int, bool] = {}

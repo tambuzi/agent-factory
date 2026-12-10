@@ -152,7 +152,8 @@ fails (`--auto-merge=false`: it never leaves merge-when-pipeline-succeeds set on
 and checks the MR is merged afterwards. Every `glab` call is pinned to `origin`'s project,
 resolved once from `origin`'s configured URL (the same URL detection reads): `-R
 https://<host>/<path>` on `glab mr …`, and `projects/<url-encoded path>/…` with `--hostname
-<host>` on `glab api`. glab's own choice of remote is never used, so an `upstream` or fork
+<host>` on `glab api` (an http(s) origin keeps its port in `<host>`, an ssh port is
+dropped). glab's own choice of remote is never used, so an `upstream` or fork
 remote next to `origin` can't change which project's MRs, notes or members the factory
 reads. When `origin` isn't a GitLab project URL, the GitLab backend refuses to start.
 These `glab` calls are checked against the fake `glab` in `tests/`; a smoke test on a real

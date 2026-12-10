@@ -213,6 +213,22 @@ def test_gitlab_calls_are_pinned_to_origin_not_another_remote(project):
         assert not any("other/fork" in a or ":fullpath" in a for a in c), c
 
 
+def test_gitlab_https_origin_keeps_its_port(project):
+    gitlab_origin(project, "https://gitlab.test:8443/g/p.git")
+    s = project.glab_state()
+    s["project"] = "gitlab.test:8443/g/p"
+    project.set_glab_state(s)
+    project.config(forge="gitlab")
+    project.bin("pr", "open", "--base", "main", "--head", "feat", "--title", "T", input="Body\n")
+    [call] = glab_calls(project, "mr", "create")
+    assert call[-2:] == ["-R", "https://gitlab.test:8443/g/p"]
+    code = "from factory_core import forge; print(forge.get().operator())"
+    env = dict(project.env, PYTHONPATH=str(project.root / "factory" / "lib"))
+    assert sh(["python3", "-c", code], project.root, env).stdout.strip() == "1"
+    [api] = glab_calls(project, "api", "user")
+    assert api[-2:] == ["--hostname", "gitlab.test:8443"]
+
+
 def test_gitlab_nested_group_and_ssh_origin(project):
     gitlab_origin(project, "git@gitlab.test:g/sub/p.git")
     s = project.glab_state()
