@@ -2,12 +2,25 @@
 
 import json
 
+from conftest import sh
+
 MARKER = "<!-- factory -->"
 BEGIN, END = "<!-- factory:subtasks:begin -->", "<!-- factory:subtasks:end -->"
+ORIGIN = "https://gitlab.test/g/p.git"
+REPO = "https://gitlab.test/g/p"  # what every `glab mr` call gets as -R
+API = "projects/g%2Fp"  # origin's project in `glab api` paths
+
+
+def gitlab_origin(project, url=ORIGIN):
+    """Give origin a GitLab URL that git rewrites (insteadOf) to the local bare repo."""
+    bare = project.root.parent / "origin.git"
+    sh(["git", "config", "remote.origin.url", url], project.root)
+    sh(["git", "config", f"url.{bare}.insteadOf", url], project.root)
 
 
 def on_gitlab(project, **changes):
-    """forge: gitlab, with the GitHub issue source off as INSTALL.md says for a GitLab repo."""
+    """forge: gitlab on a GitLab origin, with the GitHub issue source off as INSTALL.md says."""
+    gitlab_origin(project)
     cfg = json.loads((project.root / "factory" / "config.json").read_text())
     cfg["sources"]["github"]["enabled"] = False
     project.config(forge="gitlab", sources=cfg["sources"], **changes)
@@ -55,7 +68,7 @@ def test_gitlab_job_reaches_ready_with_an_mr(project):
     assert gh_pr_calls(project) == []
     assert glab_calls(project, "mr", "create")[0][2:] == [
         "--draft", "--source-branch", job["branch"], "--target-branch", "main", "--title", "Add feature",
-        "--description", "Factory task: local:add-a-feature-file", "--yes"]
+        "--description", "Factory task: local:add-a-feature-file", "--yes", "-R", REPO]
 
 
 def test_gitlab_bin_pr_exists_and_open(project):
@@ -93,7 +106,8 @@ def test_gitlab_auto_merge_squashes_at_the_approved_commit(project):
     assert job["stage"] == "merged", out
     assert job["approved_sha"]
     assert glab_calls(project, "mr", "merge") == [
-        ["mr", "merge", str(job["pr"]), "--yes", "--squash", "--sha", job["approved_sha"]]]
+        ["mr", "merge", str(job["pr"]), "--yes", "--auto-merge=false", "--squash", "--sha", job["approved_sha"],
+         "-R", REPO]]
     assert only_mr(project)["state"] == "merged"
     assert gh_pr_calls(project) == []
 
@@ -106,7 +120,7 @@ def test_gitlab_merge_pr_merges_a_ready_job(project):
     job = project.job(job_id)
     assert job["stage"] == "merged"
     assert glab_calls(project, "mr", "merge") == [
-        ["mr", "merge", str(pr), "--yes", "--squash", "--sha", job["approved_sha"]]]
+        ["mr", "merge", str(pr), "--yes", "--auto-merge=false", "--squash", "--sha", job["approved_sha"], "-R", REPO]]
     assert only_mr(project)["state"] == "merged"
 
 
@@ -114,7 +128,7 @@ def test_gitlab_merge_methods_map_to_glab_flags(project):
     job_id = ready_job(project, merge_method="merge")
     project.bin("job", "merge-pr", job_id)
     [call] = glab_calls(project, "mr", "merge")
-    assert "--squash" not in call and "--rebase" not in call and "--yes" in call
+    assert "--squash" not in call and "--rebase" not in call and "--yes" in call and "--auto-merge=false" in call
 
 
 # ---- Criterion 7: a refused merge ----------------------------------------------------
@@ -160,10 +174,61 @@ def test_gitlab_reject_closes_the_mr(project):
     project.bin("job", "reject", job_id, input="Not needed.")
     assert project.job(job_id)["stage"] == "rejected"
     assert only_mr(project)["state"] == "closed"
-    assert glab_calls(project, "mr", "close") == [["mr", "close", str(project.job(job_id)["pr"])]]
+    assert glab_calls(project, "mr", "close") == [["mr", "close", str(project.job(job_id)["pr"]), "-R", REPO]]
 
 
 # ---- Criterion 9: merged outside the factory ------------------------------------------
+
+
+def test_gitlab_merge_never_waits_for_a_pipeline(project):
+    job_id = ready_job(project, merge_method="rebase")
+    project.bin("job", "merge-pr", job_id)
+    [call] = glab_calls(project, "mr", "merge")
+    assert "--auto-merge=false" in call and "--rebase" in call and "--sha" in call
+
+
+# ---- Every glab call is pinned to origin's project --------------------------------------
+
+
+def test_gitlab_calls_are_pinned_to_origin_not_another_remote(project):
+    sh(["git", "remote", "add", "upstream", "https://gitlab.test/other/fork.git"], project.root)
+    s = project.glab_state()
+    s["members"]["7"] = 30
+    project.set_glab_state(s)
+    job_id = ready_job(project)
+    note(project, 7, "/factory Use tabs.", username="dev")
+    project.bin("job", "queue")
+    assert project.job(job_id)["stage"] == "build"
+    calls = [c for c in project.glab_state()["calls"] if c[:2] != ["auth", "status"]]
+    kinds = {tuple(c[:2]) for c in calls}
+    assert {("mr", "create"), ("mr", "list"), ("mr", "view"), ("mr", "update"), ("mr", "note")} <= kinds, kinds
+    assert any(c[:2] == ["api", f"{API}/merge_requests/1/notes?per_page=100"] for c in calls)
+    assert any(c[:2] == ["api", f"{API}/members/all/7"] for c in calls)
+    for c in calls:
+        if c[0] == "mr":
+            assert c[-2:] == ["-R", REPO], c
+        else:
+            assert c[-2:] == ["--hostname", "gitlab.test"], c
+            assert c[1] == "user" or c[1].startswith(API + "/"), c
+        assert not any("other/fork" in a or ":fullpath" in a for a in c), c
+
+
+def test_gitlab_nested_group_and_ssh_origin(project):
+    gitlab_origin(project, "git@gitlab.test:g/sub/p.git")
+    s = project.glab_state()
+    s["project"] = "gitlab.test/g/sub/p"
+    project.set_glab_state(s)
+    project.config(forge="gitlab")
+    project.bin("pr", "open", "--base", "main", "--head", "feat", "--title", "T", input="Body\n")
+    [call] = glab_calls(project, "mr", "create")
+    assert call[-2:] == ["-R", "https://gitlab.test/g/sub/p"]
+
+
+def test_gitlab_refuses_an_origin_that_isnt_a_gitlab_project(project):
+    project.config(forge="gitlab")  # origin stays a local path
+    res = project.bin("pr", "exists", "feat", check=False)
+    assert res.returncode == 2 and "isn't a GitLab project URL" in res.stderr, res.stderr
+    assert not project.glab_state().get("calls"), "glab never runs without origin's project"
 
 
 def test_gitlab_queue_advances_a_job_merged_outside(project):
@@ -198,7 +263,7 @@ def members(project, **levels):
 
 
 def member_calls(project, uid):
-    return glab_calls(project, "api", f"projects/:fullpath/members/all/{uid}")
+    return glab_calls(project, "api", f"{API}/members/all/{uid}")
 
 
 def folder(project, job_id):
@@ -213,7 +278,7 @@ def test_gitlab_operator_note_steers_by_id(project):
     assert job["stage"] == "build" and job["round"] == 2
     text = (folder(project, job_id) / "feedback-1.md").read_text()
     assert "Use tabs." in text and f"PR #{job['pr']}" in text
-    assert not glab_calls(project, "api", "projects/:fullpath/members/all/1"), "the operator needs no lookup"
+    assert not glab_calls(project, "api", f"{API}/members/all/1"), "the operator needs no lookup"
 
 
 def test_gitlab_developer_note_steers(project):
@@ -261,7 +326,7 @@ def test_gitlab_untrusted_notes_dont_steer(project):
     for uid in (20, 404, 30, 99):  # each id that sent a live command is asked about once, then cached
         assert len(member_calls(project, uid)) == 1, uid
     assert not member_calls(project, 1) and not member_calls(project, "1")
-    assert all(not c[1].startswith("projects/:fullpath/members/all/") or c[1].rsplit("/", 1)[1] in {"20", "404", "30", "99"}
+    assert all(not c[1].startswith(f"{API}/members/all/") or c[1].rsplit("/", 1)[1] in {"20", "404", "30", "99"}
                for c in glab_calls(project, "api"))
 
 

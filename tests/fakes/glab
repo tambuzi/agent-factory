@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
 """A fake `glab` for the factory's tests. State lives in $FAKE_GLAB_STATE (JSON):
 operator {id, username}, mrs keyed by iid, members {user id: access level or "404"}, calls,
-and new_mr: fields every MR created from now on starts with."""
+new_mr: fields every MR created from now on starts with, and project ("gitlab.test/g/p" by
+default): origin's project. Every `mr` call must carry `-R https://<project>` and every `api`
+call `--hostname <host>` (and `projects/<url-encoded path>/…`), or the fake fails it."""
 
 import json
 import os
 import re
 import sys
+from urllib.parse import quote
 
 STATE = os.environ["FAKE_GLAB_STATE"]
 
@@ -35,18 +38,36 @@ def fail(s, msg, code=1):
     sys.exit(code)
 
 
+def unpin(s, a):
+    """The call without its project flags; fails a call that isn't pinned to the project."""
+    proj = s.get("project", "gitlab.test/g/p")
+    host, path = proj.split("/", 1)
+    flag, want = {"mr": ("-R", f"https://{proj}"), "api": ("--hostname", host)}.get(a[0], (None, None))
+    if flag is None:
+        return a
+    if opt(a, flag) != want:
+        fail(s, f"fake glab: {a[0]} call not pinned to {want}: {a}", 3)
+    i = a.index(flag)
+    a = a[:i] + a[i + 2:]
+    if a[0] == "api" and a[1] != "user" and not a[1].startswith(f"projects/{quote(path, safe='')}/"):
+        fail(s, f"fake glab: api path isn't origin's project {path}: {a}", 3)
+    return a
+
+
 def main(a):
     s = load()
     s.setdefault("calls", []).append(a)
     mrs = s.setdefault("mrs", {})
+    if a[:2] != ["auth", "status"]:
+        a = unpin(s, a)
     if a[:2] == ["auth", "status"]:
         print("Logged in to gitlab.test as operator")
     elif a[:2] == ["api", "user"]:
         out(s["operator"])
-    elif a[0] == "api" and re.fullmatch(r"projects/:fullpath/merge_requests/\d+/notes(\?.*)?", a[1]):
+    elif a[0] == "api" and re.fullmatch(r"projects/[^/]+/merge_requests/\d+/notes(\?.*)?", a[1]):
         iid = a[1].split("/")[3]
         out(sorted(mrs[iid]["notes"], key=lambda n: n["created_at"], reverse=True))  # newest first, as GitLab
-    elif a[0] == "api" and re.fullmatch(r"projects/:fullpath/members/all/\d+", a[1]):
+    elif a[0] == "api" and re.fullmatch(r"projects/[^/]+/members/all/\d+", a[1]):
         level = s.get("members", {}).get(a[1].rsplit("/", 1)[1], "404")
         if level == "404":
             fail(s, "glab: 404 Not Found (HTTP 404)")
@@ -56,7 +77,7 @@ def main(a):
         mrs[iid] = {"iid": int(iid), "source_branch": opt(a, "--source-branch"),
                     "target_branch": opt(a, "--target-branch"), "title": opt(a, "--title"),
                     "description": opt(a, "--description"), "state": "opened", "draft": "--draft" in a,
-                    "web_url": f"https://gitlab.test/g/p/-/merge_requests/{iid}", "notes": []}
+                    "web_url": f"https://{s.get('project', 'gitlab.test/g/p')}/-/merge_requests/{iid}", "notes": []}
         mrs[iid].update(s.get("new_mr") or {})  # e.g. a head_sha or merge_error for MRs opened mid-run
         print(mrs[iid]["web_url"])
     elif a[:2] == ["mr", "list"]:

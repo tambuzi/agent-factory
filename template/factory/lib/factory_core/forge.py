@@ -14,7 +14,7 @@ from __future__ import annotations
 import json
 import re
 from typing import Dict, List, Optional, Tuple
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 from . import sources
 from .common import CONFIG, MARKER, REPO, Refused, run
@@ -35,12 +35,33 @@ def host(url: Optional[str]) -> Optional[str]:
     return m.group(1).lower() if m and len(m.group(1)) > 1 else None
 
 
-def origin_url() -> Optional[str]:
-    try:
-        res = run(["git", "remote", "get-url", "origin"], cwd=REPO, check=False)
-    except Refused:
+def project(url: Optional[str]) -> Optional[Tuple[str, str]]:
+    """(host, path) of a remote URL's project, e.g. ("gitlab.com", "g/sub/p"), or None when the URL
+    has no host or its path isn't a plain group/…/project path."""
+    url = (url or "").strip()
+    h = host(url)
+    if not h:
         return None
-    return res.stdout.strip() if res.returncode == 0 else None
+    try:
+        path = urlsplit(url).path if "://" in url else url.split(":", 1)[1]
+    except ValueError:
+        return None
+    path = path.strip("/")
+    path = path[:-4] if path.endswith(".git") else path
+    return (h.lower(), path) if re.fullmatch(r"[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)+", path) else None
+
+
+def origin_url() -> Optional[str]:
+    """origin's URL as configured; when that has no host, as git expands it (insteadOf)."""
+    urls = []
+    for cmd in (["git", "config", "--get", "remote.origin.url"], ["git", "remote", "get-url", "origin"]):
+        try:
+            res = run(cmd, cwd=REPO, check=False)
+        except Refused:
+            continue
+        if res.returncode == 0 and res.stdout.strip():
+            urls.append(res.stdout.strip())
+    return next((u for u in urls if host(u)), urls[0] if urls else None)
 
 
 def detect(cfg: Optional[dict] = None, url: Optional[str] = None) -> str:
@@ -140,27 +161,44 @@ class GitLab:
 
     MR notes are trusted by numeric user id only: the operator's id, or a member with
     Developer access or more (access_level >= 30). Usernames and display names never count.
+
+    Every call is pinned to origin's project: `-R https://<host>/<path>` on `glab mr`, and
+    `projects/<url-encoded path>` with `--hostname <host>` on `glab api`, so glab never picks
+    the project from another remote.
     """
 
     name = "gitlab"
     STATES = {"opened": "OPEN", "merged": "MERGED", "closed": "CLOSED", "locked": "CLOSED"}
     DEVELOPER = 30
 
-    def __init__(self):
+    def __init__(self, url: Optional[str]):
+        ref = project(url)
+        if ref is None:
+            raise Refused(f"origin ({url or 'not set'}) isn't a GitLab project URL: the factory pins every "
+                          "glab call to origin's project")
+        self.host, self.path = ref
+        self.repo = f"https://{self.host}/{self.path}"  # a full URL: glab can't read it as a nested group
+        self.api_project = "projects/" + quote(self.path, safe="")
         self._operator: Optional[int] = None
         self._can_write: Dict[int, bool] = {}
 
+    def _mr(self, *args: str) -> List[str]:
+        return ["glab", "mr", *args, "-R", self.repo]
+
     def _glab(self, *args: str) -> str:
-        return run(["glab", *args]).stdout
+        return run(self._mr(*args)).stdout
 
     def _json(self, *args: str):
         return json.loads(self._glab(*args))
 
+    def _api(self, path: str):
+        return json.loads(run(["glab", "api", path, "--hostname", self.host]).stdout)
+
     def _view(self, n) -> dict:
-        return self._json("mr", "view", str(n), "-F", "json")
+        return self._json("view", str(n), "-F", "json")
 
     def find_open(self, branch: str) -> List[Tuple[int, str]]:
-        mrs = self._json("mr", "list", "--source-branch", branch, "-F", "json") or []
+        mrs = self._json("list", "--source-branch", branch, "-F", "json") or []
         return [(m["iid"], m["web_url"]) for m in mrs if m.get("state") == "opened"]
 
     def exists(self, branch: str) -> bool:
@@ -176,36 +214,38 @@ class GitLab:
         return self._view(n).get("description") or ""
 
     def set_body(self, n, text: str) -> None:
-        self._glab("mr", "update", str(n), "--description", text)
+        self._glab("update", str(n), "--description", text)
 
     def comment(self, n, body: str) -> None:
-        self._glab("mr", "note", str(n), "-m", f"{MARKER}\n{body}")
+        self._glab("note", str(n), "-m", f"{MARKER}\n{body}")
 
     def ready(self, n) -> None:
-        self._glab("mr", "update", str(n), "--ready")
+        self._glab("update", str(n), "--ready")
 
     def close(self, n) -> None:
-        self._glab("mr", "close", str(n))
+        self._glab("close", str(n))
 
     def merge(self, n, method: str, sha: Optional[str]) -> None:
-        """Merge with `method` (squash/rebase/merge), pinned to `sha` when given. Raises Refused if
-        GitLab refuses or leaves the MR unmerged (for example a merge set to wait for a pipeline)."""
-        args = ["mr", "merge", str(n), "--yes"] + {"squash": ["--squash"], "rebase": ["--rebase"]}.get(method, [])
+        """Merge now with `method` (squash/rebase/merge), pinned to `sha` when given, never setting
+        merge-when-pipeline-succeeds (`--auto-merge=false`). Raises Refused if GitLab refuses or
+        leaves the MR unmerged."""
+        args = (["merge", str(n), "--yes", "--auto-merge=false"]
+                + {"squash": ["--squash"], "rebase": ["--rebase"]}.get(method, []))
         if sha:
             args += ["--sha", sha]
-        res = run(["glab", *args], check=False)
+        res = run(self._mr(*args), check=False)
         why = (res.stderr or res.stdout).strip()
         if res.returncode == 0 and self.state(n) != "MERGED":
             res.returncode, why = 1, "the MR isn't merged after `glab mr merge`"
         if res.returncode != 0:
             if sha:
                 raise Refused(f"GitLab refused to merge MR !{n} at the approved commit {sha[:7]}: {why}")
-            raise Refused(f"`glab {' '.join(args)}` failed: {why}")
+            raise Refused(f"`glab mr {' '.join(args)}` failed: {why}")
 
     def comments(self, n) -> List[dict]:
         """The MR's notes, without system notes and the factory's own (marked) notes. A note's
         `user` is its author's numeric id (None when missing or odd); `login` is for display only."""
-        notes = self._json("api", f"projects/:fullpath/merge_requests/{n}/notes?per_page=100")
+        notes = self._api(f"{self.api_project}/merge_requests/{n}/notes?per_page=100")
         out = []
         for c in notes if isinstance(notes, list) else []:
             body = c.get("body") or ""
@@ -220,7 +260,7 @@ class GitLab:
         """The numeric id of the user glab is logged in as."""
         if self._operator is None:
             try:
-                uid = user_id(self._json("api", "user").get("id"))
+                uid = user_id(self._api("user").get("id"))
             except (ValueError, AttributeError):
                 uid = None
             if uid is None:
@@ -239,7 +279,7 @@ class GitLab:
             return False
         if uid not in self._can_write:
             try:
-                res = self._json("api", f"projects/:fullpath/members/all/{uid}")
+                res = self._api(f"{self.api_project}/members/all/{uid}")
                 level = res.get("access_level") if isinstance(res, dict) else None
                 allowed = user_id(level) is not None and level >= self.DEVELOPER
             except (Refused, ValueError):
@@ -248,19 +288,19 @@ class GitLab:
         return self._can_write[uid]
 
     def create_draft(self, base: str, head: str, title: str, body: str) -> str:
-        out = self._glab("mr", "create", "--draft", "--source-branch", head, "--target-branch", base,
+        out = self._glab("create", "--draft", "--source-branch", head, "--target-branch", base,
                          "--title", title, "--description", body, "--yes")
         urls = [line.strip() for line in out.splitlines() if line.strip().startswith("http")]
         return urls[-1] if urls else out.strip()
 
 
-BACKENDS = {"github": GitHub, "gitlab": GitLab}
 _forge = None
 
 
 def get():
-    """The repo's forge, detected once per process."""
+    """The repo's forge, detected once per process. GitLab needs origin's project (see GitLab)."""
     global _forge
     if _forge is None:
-        _forge = BACKENDS[detect(CONFIG, origin_url() if (CONFIG.get("forge") or "auto") == "auto" else None)]()
+        url = origin_url()
+        _forge = GitLab(url) if detect(CONFIG, url) == "gitlab" else GitHub()
     return _forge

@@ -52,6 +52,22 @@ def test_forge_detect(cfg, url, want, tmp_path):
     assert detect([[cfg, url]], tmp_path) == [want]
 
 
+PROJECT = """
+import json, sys
+from factory_core import forge
+print(json.dumps([forge.project(u) for u in json.loads(sys.argv[1])]))
+"""
+
+
+def test_forge_project_from_origin_urls(tmp_path):
+    urls = ["https://gitlab.com/g/p.git", "git@gitlab.com:g/sub/p.git", "ssh://git@git.acme.io:2222/g/p.git",
+            "https://gitlab.com/g/p/", "/tmp/origin.git", "../origin.git", None, "https://gitlab.com/p.git",
+            "https://gitlab.com/g/p;rm -rf.git"]
+    res = sh([sys.executable, "-c", PROJECT, json.dumps(urls)], tmp_path, {"PYTHONPATH": str(LIB)})
+    assert json.loads(res.stdout) == [["gitlab.com", "g/p"], ["gitlab.com", "g/sub/p"], ["git.acme.io", "g/p"],
+                                      ["gitlab.com", "g/p"], None, None, None, None, None]
+
+
 def test_forge_detect_refuses_an_unknown_forge(tmp_path):
     [out] = detect([[{"forge": "bogus"}, "https://gitlab.com/g/p.git"]], tmp_path)
     assert out.startswith("refused: ") and "'bogus'" in out and "auto, github or gitlab" in out
