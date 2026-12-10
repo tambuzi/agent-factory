@@ -833,6 +833,8 @@ def steer_commands(job: dict) -> List[dict]:
     comments already handled. Each item says whether its author may steer the job: the
     source's `trusted` flag, or on GitHub (the issue and the PR) the operator, the issue's
     author, or anyone with write access to the repo, asked only for comments that remain.
+    On GitLab, an MR note's author is compared by numeric user id: the operator, or a
+    Developer+ member (see forge.GitLab); no task author is added there.
     """
     since = parse_time(job.get("ended"))
     if since is None:
@@ -853,10 +855,11 @@ def steer_commands(job: dict) -> List[dict]:
             body = c["body"]
             if body.startswith(MARKER):
                 continue
-            login = c["login"]
-            found.append(("pr", f"@{login}", c["at"], body, login in allowed, login, c.get("url")))
+            user = c["user"]  # the forge's identity: a GitHub login, a GitLab user id (or None)
+            found.append(("pr", f"@{c['login']}", c["at"], body, user is not None and user in allowed, user,
+                          c.get("url")))
     out = []
-    for where, author, at, body, trusted, login, url in found:
+    for where, author, at, body, trusted, user, url in found:
         arg = command_arg(body)
         when = parse_time(at)
         if arg is None or when is None or when < since:
@@ -864,8 +867,8 @@ def steer_commands(job: dict) -> List[dict]:
         fp = hashlib.sha256(json.dumps([where, author, at, body]).encode()).hexdigest()
         if fp in handled:
             continue
-        if not trusted and login:  # PR comments by the forge's rule, gh: task comments by GitHub's
-            trusted = forge.get().can_write(login) if where == "pr" else sources.get("gh").can_write(login)
+        if not trusted and user:  # PR comments by the forge's rule, gh: task comments by GitHub's
+            trusted = forge.get().can_write(user) if where == "pr" else sources.get("gh").can_write(user)
         place = f"PR #{job['pr']}" if where == "pr" else job["issue"]
         out.append({"fingerprint": fp, "who": author, "where": place, "time": when, "at": at, "url": url,
                     "body": body, "arg": arg, "trusted": trusted})

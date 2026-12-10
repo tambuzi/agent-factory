@@ -5,14 +5,15 @@
     auto      gitlab when origin's host is gitlab.com or `gitlab_host`, else github
 
 Every PR operation of the factory goes through `get()`. PR states are normalised to
-OPEN, MERGED and CLOSED.
+OPEN, MERGED and CLOSED. A PR comment's `user` is the forge's identity for trust: the login
+on GitHub, the numeric user id on GitLab. `operator()` and `can_write()` take that identity.
 """
 
 from __future__ import annotations
 
 import json
 import re
-from typing import List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 from urllib.parse import urlsplit
 
 from . import sources
@@ -113,8 +114,9 @@ class GitHub:
     def comments(self, n) -> List[dict]:
         out = []
         for c in self._view(n, "comments") or []:
-            out.append({"id": c.get("id"), "login": (c.get("author") or {}).get("login") or "?",
-                        "at": c.get("createdAt") or "", "body": c.get("body") or "", "url": c.get("url")})
+            login = (c.get("author") or {}).get("login") or "?"
+            out.append({"id": c.get("id"), "login": login, "user": login, "at": c.get("createdAt") or "",
+                        "body": c.get("body") or "", "url": c.get("url")})
         return out
 
     def operator(self) -> str:
@@ -128,14 +130,25 @@ class GitHub:
         return out.strip().splitlines()[-1] if out.strip() else ""
 
 
+def user_id(value) -> Optional[int]:
+    """A GitLab user id when `value` is a positive integer, else None."""
+    return value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else None
+
+
 class GitLab:
-    """Merge requests through `glab`. A PR number is the MR's iid, its URL the MR's web_url."""
+    """Merge requests through `glab`. A PR number is the MR's iid, its URL the MR's web_url.
+
+    MR notes are trusted by numeric user id only: the operator's id, or a member with
+    Developer access or more (access_level >= 30). Usernames and display names never count.
+    """
 
     name = "gitlab"
     STATES = {"opened": "OPEN", "merged": "MERGED", "closed": "CLOSED", "locked": "CLOSED"}
+    DEVELOPER = 30
 
     def __init__(self):
-        self._operator: Optional[dict] = None
+        self._operator: Optional[int] = None
+        self._can_write: Dict[int, bool] = {}
 
     def _glab(self, *args: str) -> str:
         return run(["glab", *args]).stdout
@@ -190,15 +203,49 @@ class GitLab:
             raise Refused(f"`glab {' '.join(args)}` failed: {why}")
 
     def comments(self, n) -> List[dict]:
-        return []  # MR notes don't steer a job yet: they need GitLab's trust rule
+        """The MR's notes, without system notes and the factory's own (marked) notes. A note's
+        `user` is its author's numeric id (None when missing or odd); `login` is for display only."""
+        notes = self._json("api", f"projects/:fullpath/merge_requests/{n}/notes?per_page=100")
+        out = []
+        for c in notes if isinstance(notes, list) else []:
+            body = c.get("body") or ""
+            if c.get("system") or body.startswith(MARKER):
+                continue
+            author = c.get("author") or {}
+            out.append({"id": c.get("id"), "login": author.get("username") or "?", "user": user_id(author.get("id")),
+                        "at": c.get("created_at") or "", "body": body, "url": None})
+        return out
 
-    def operator(self) -> str:
+    def operator(self) -> int:
+        """The numeric id of the user glab is logged in as."""
         if self._operator is None:
-            self._operator = self._json("api", "user")
-        return self._operator.get("username") or "?"
+            try:
+                uid = user_id(self._json("api", "user").get("id"))
+            except (ValueError, AttributeError):
+                uid = None
+            if uid is None:
+                raise Refused("`glab api user` gave no user id")
+            self._operator = uid
+        return self._operator
 
-    def can_write(self, user: str) -> bool:
-        return False
+    def can_write(self, user) -> bool:
+        """True when user id `user` is a member with Developer access or more (inherited too).
+
+        Asked once per id and cached for the rest of this process. Fails closed: anything but a
+        positive integer id, or any failed lookup (404, network, bad JSON, no access_level), is "no".
+        """
+        uid = user_id(user)
+        if uid is None:
+            return False
+        if uid not in self._can_write:
+            try:
+                res = self._json("api", f"projects/:fullpath/members/all/{uid}")
+                level = res.get("access_level") if isinstance(res, dict) else None
+                allowed = user_id(level) is not None and level >= self.DEVELOPER
+            except (Refused, ValueError):
+                allowed = False
+            self._can_write[uid] = allowed
+        return self._can_write[uid]
 
     def create_draft(self, base: str, head: str, title: str, body: str) -> str:
         out = self._glab("mr", "create", "--draft", "--source-branch", head, "--target-branch", base,
