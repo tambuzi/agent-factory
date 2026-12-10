@@ -195,6 +195,16 @@
   .actions h3.label { color: var(--waiting); }
   .actions textarea { min-height: 70px; }
   .actions .btns { display: flex; gap: var(--space-2); flex-wrap: wrap; }
+  .suggestions[hidden] { display: none; }
+  .suggestions ol { display: grid; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
+  .suggestions li { min-width: 0; display: grid; gap: var(--space-1); padding: var(--space-2);
+                    border: 1px solid var(--line); border-radius: var(--radius-sm); }
+  .suggestions .sugg-head { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-2); align-items: baseline; min-width: 0; }
+  .suggestions .sugg-status { font-size: var(--text-sm); color: var(--muted); }
+  .suggestions .sugg-posted .sugg-status { color: var(--waiting); }
+  .suggestions .sugg-accepted .sugg-status { color: var(--done); }
+  .suggestions .sugg-summary { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .suggestions .btn { justify-self: start; }
   .actions-msg { margin: 0; padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--line);
                  white-space: pre-wrap; }
   .actions-msg.error { color: var(--fail); border-left: 4px solid var(--fail); }
@@ -307,6 +317,7 @@
     <textarea id="dlg-text" placeholder="Feedback for the factory, or the reason for rejecting"></textarea>
     <span class="btns" id="dlg-btns"></span>
   </section>
+  <section class="dlg-section suggestions" id="dlg-sugg" hidden><h3 class="label">Suggestions</h3><div id="dlg-sugg-list"></div></section>
   <p class="actions-msg" id="dlg-msg" hidden></p>
   <section class="dlg-section timeline"><h3 class="label">Timeline</h3><ol id="dlg-timeline"></ol></section>
   <section class="dlg-section docs"><h3 class="label">Files</h3>
@@ -511,6 +522,7 @@ const ACTIONS = {
   "ready": [["Merge PR", "merge-pr", false, true], ["Send feedback", "feedback", true, false],
             ["Reject", "reject", true, true]],
 };
+const STEERABLE = ["spec-review", "needs-human", "ready"];  // the stages `factory/bin/job accept` allows
 const ACTS_ON = {"spec-review": "spec review", "needs-human": "needs a human", "ready": "ready to merge"};
 let SHOWN = null, BUSY = false;
 function renderActions(job) {
@@ -527,6 +539,19 @@ function renderActions(job) {
     `<button class="btn${i === 0 && action !== "reject" ? " primary" : action === "reject" ? " danger" : ""}" type="button" data-i="${i}"${BUSY ? " disabled" : ""}>${esc(label)}</button>`).join("");
   btns.onclick = e => { const b = e.target.closest("button"); if (b) act(job, list[Number(b.dataset.i)]); };
   document.getElementById("dlg-text").hidden = !list.some(a => a[2]);
+  renderSuggestions(job);
+}
+// the Suggestions section: an Accept button on each posted suggestion while the job waits on you
+function renderSuggestions(job) {
+  const html = suggestionList(job, API && STEERABLE.includes(job.stage));
+  const box = document.getElementById("dlg-sugg"), list = document.getElementById("dlg-sugg-list");
+  box.hidden = !html;
+  if (list.dataset.html !== html) { list.innerHTML = html; list.dataset.html = html; }
+  list.querySelectorAll("button[data-k]").forEach(b => { b.disabled = BUSY; });
+  list.onclick = e => {
+    const b = e.target.closest("button[data-k]"), k = b && Number(b.dataset.k);
+    if (k) act(job, [`Accept suggestion ${k}`, "accept", false, false], {k});
+  };
 }
 // the message under the action buttons; an error keeps the error style and role="alert"
 function say(text, error) {
@@ -536,7 +561,7 @@ function say(text, error) {
   msg.classList.toggle("error", !!error);
   if (error) msg.setAttribute("role", "alert"); else msg.removeAttribute("role");
 }
-async function act(job, [label, action, needsText, ask]) {
+async function act(job, [label, action, needsText, ask], body) {
   if (BUSY) return;
   const area = document.getElementById("dlg-text");
   const text = area.value;
@@ -552,11 +577,11 @@ async function act(job, [label, action, needsText, ask]) {
   try {
     const r = await fetch(`api/jobs/${encodeURIComponent(job.id)}/${action}`, {method: "POST",
       headers: {"Content-Type": "application/json", "X-Factory": "1"},
-      body: JSON.stringify(needsText ? {text} : {})});
+      body: JSON.stringify(body || (needsText ? {text} : {}))});
     const data = await r.json().catch(() => ({}));
     if (r.ok) {
       say(data.output || "Done.");
-      area.value = "";
+      if (!body) area.value = "";
     } else {
       const error = data && typeof data.error === "string" && data.error ? data.error : `HTTP ${r.status}`;
       say(`${label} failed: ${error}`, true);
@@ -744,6 +769,27 @@ function subtaskList(job) {
     return `<li class="sub-${status}"><span class="sub-title">${subEsc(`${s.n}. ${s.title}`)}</span>`
       + ` <small>${subEsc(`${SUBTASK_TEXT[status]} · ${s.rounds === 1 ? "round" : "rounds"} ${s.rounds}/${s.round_limit}`)}`
       + `${commits ? ` · ${commits}` : ""}</small></li>`;
+  }).join("")}</ol>`;
+}
+// the job's triaged suggestions (job.steer.suggestions), newest last; outsider-derived text is escaped
+const SUGGESTION_STATUS = ["triage", "posted", "accepted", "not-relevant"];
+const suggestionUrl = u => /^https?:\/\/[^\s]+$/i.test(String(u ?? "").trim()) ? String(u).trim() : "";
+function suggestionList(job, canAccept) {
+  const list = (job && job.steer && job.steer.suggestions) || [];
+  if (!Array.isArray(list) || !list.length) return "";
+  return `<ol class="suggestion-list">${list.map(s => {
+    s = s && typeof s === "object" ? s : {};
+    const status = SUGGESTION_STATUS.includes(s.status) ? s.status : "other";
+    const url = suggestionUrl(s.url);
+    const k = Number.isInteger(s.k) && s.k > 0 ? s.k : null;
+    return `<li class="sugg-${status}"><span class="sugg-head"><strong>${subEsc(`#${s.k ?? "?"}`)}</strong>`
+      + `<span>${subEsc(s.who)}</span><span>${subEsc(`on ${s.where ?? ""}`)}</span><time>${subEsc(s.at)}</time>`
+      + `<span class="sugg-status">${subEsc(s.status)}</span>`
+      + (url ? `<a href="${subEsc(url)}" target="_blank" rel="noopener noreferrer">comment</a>` : "") + `</span>`
+      + ((s.status === "posted" || s.status === "accepted") && s.summary
+         ? `<p class="sugg-summary">${subEsc(s.summary)}</p>` : "")
+      + (canAccept && s.status === "posted" && k ? `<button class="btn primary" type="button" data-k="${k}">Accept</button>` : "")
+      + `</li>`;
   }).join("")}</ol>`;
 }
 // ---- flow:end
