@@ -94,6 +94,7 @@ task (gh / jira / local / cmd, labeled or queued)
 | Accepting a suggestion from the dashboard: the job dialog lists the job's suggestions (escaped, safe links only) with an **Accept** button on posted ones, which posts `{"k": n}` to `/api/jobs/<job>/accept` and runs `job accept` | Done |
 | Dashboard warns when its server is older than the code on disk (`version`/`disk_version` in `/api/info`, restart banner) and keeps a failed job action's error in the open dialog | Done |
 | Sub-tasks: a spec's optional `## Sub-tasks` section is checked, recorded in `job.json`, and built and gated one sub-task at a time on one PR (`gate → build` on PASS, `max_rounds` gate failures per sub-task, resume from the first unfinished one), then reviewed once | Done |
+| Background run: `run --background`/`--status`/`--stop` (detached session, `factory/run/run.pid` and `run.log`, one at a time, process-group stop), and `limit_wait_sec` so a polling run waits out a usage limit | Done |
 | Sub-task progress: a marked `factory:subtasks` section in the PR body, a comment on the task on each sub-task pass, the current sub-task and the list on the dashboard (titles escaped), and intake's `Suggested sub-tasks:` for the spec writer | Done |
 
 ## Next, for the team
