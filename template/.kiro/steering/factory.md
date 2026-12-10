@@ -23,7 +23,9 @@ factory, run the headless driver in the terminal and report what it prints. Each
 verdict), or its reply when it wrote none. When `factory/bin/run` exits 3 and ends with
 `limit reached ...; resume with factory/bin/run --task <key>`, the account hit a usage
 or rate limit: don't run anything else, and tell the user to run that command later
-(the job resumes from the same stage).
+(the job resumes from the same stage). A `--background` run (and a `--poll` run when
+`limit_wait_sec` in `config.json` is a positive number) instead logs `waiting <N>s before
+polling again (at <time>)` and carries on; for background runs the default wait is 1800s.
 
 ## Commands
 
@@ -31,6 +33,9 @@ or rate limit: don't run anything else, and tell the user to run that command la
 factory/bin/run --runtime kiro                    # drain every source's queue with Kiro agents
 factory/bin/run --runtime kiro --task jira:KG-12  # one task now (gh:12, jira:KEY-1, local:<slug>, cmd:<ref>)
 factory/bin/run                                    # each role on the runtime config.json gives it
+factory/bin/run --runtime kiro --background        # detached `run --poll 60`, survives the terminal; log factory/run/run.log
+factory/bin/run --status                           # is the background run alive (exit 0) or not (exit 1)
+factory/bin/run --stop                             # stop it; its jobs resume with the next run
 factory/bin/job queue                              # what would run, across sources, and what waits on a human
 factory/bin/job summary                            # every job: stage, PR, cost, time
 factory/bin/sources status                         # each source and how many tasks are ready

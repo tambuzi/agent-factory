@@ -273,7 +273,28 @@ this process (reviewers already running finish and keep their files), advances
 nothing, skips the final source sync and summary, and ends with one line, `limit
 reached (resets <when>); resume with factory/bin/run --task <key>`, and exit code 3.
 Running that command later resumes the job from the same stage: nothing needs
-clearing.
+clearing. The exception is a polling run (`--poll`, no `--task`) with a wait
+(`driver.limit_wait`): `limit_wait_sec` when it is a positive number, or 1800 seconds
+when it is `null` and the run is a `--background` one, whose whole point is to keep
+taking tasks unattended (`0` always stops). The loop waits until no job is still active,
+prints `limit reached (resets <when>); waiting <N>s before polling again (at <time>)`,
+sleeps, clears the limit and polls again. Jobs the limit stopped left the run's `seen`
+set, so that poll resumes them. A foreground run with the default config keeps the exit
+3: someone is watching it and can resume it. The background child learns it is one from
+`FACTORY_BACKGROUND=1`, which `--background` sets and the child removes before it starts
+agents.
+
+**The background run is a detached poller.** `factory/bin/run --background` starts
+`factory/bin/run --poll S` with `start_new_session=True`, stdin from `/dev/null` and its
+output appended to `factory/run/run.log`, and records it in `factory/run/run.pid`
+(`pid`, `started`, `poll`, `runtime`, `log`). The folder writes its own `.gitignore` of
+`*`, so existing installs need no installer change. Only one runs at a time: a pid file
+whose process answers `os.kill(pid, 0)` refuses a second start; one whose process is gone
+(or that can't be parsed) is deleted by the next `--background`, `--status` or `--stop`.
+`--stop` sends `SIGTERM` to the run's process group, so its agent subprocesses stop with
+it as with Ctrl-C, and `SIGKILL` after 30 seconds. The stop writes no state or events:
+every stage change already went through `jobs.advance`, so the jobs stay where an
+interrupted run leaves them and the next `run` resumes them.
 
 **A rescoped task stays open.** When intake rescopes a task (`RESCOPED: yes`), the PR
 builds only part of it, so the job's `pr_link` becomes `Part of #<n>` on GitHub instead
