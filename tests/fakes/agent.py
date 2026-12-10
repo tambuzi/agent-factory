@@ -7,6 +7,7 @@ Scenario keys (all optional):
   intake: ACCEPT | NEEDS-INFO | REJECT        risk, surfaces
   gate_fail_rounds: [1]                       builder leaves a `fail-gate` file in these rounds
   protected_rounds: [1]                       builder edits factory/config.json in these rounds
+  protected_file: "factory/checks-quick.sh"   the file protected_rounds edits instead of factory/config.json
   blocked: true                               builder writes STATUS: BLOCKED
   reviews: {"code": {"1": "CHANGES"}}         verdict per reviewer per round (default PASS)
   decision: APPROVE | ESCALATE
@@ -121,13 +122,14 @@ elif role == "builder":
         paths.append("fail-gate")
     elif fail.exists():
         git("rm", "-q", "fail-gate")
-    cfg = wt / "factory" / "config.json"
+    target = sc.get("protected_file", "factory/config.json")
+    cfg = wt / target
     if n in sc.get("protected_rounds", []):
         cfg.write_text(cfg.read_text() + "\n")
-        paths.append("factory/config.json")
+        paths.append(target)
     elif cfg.exists():
-        git("checkout", "-q", f"origin/{field('Base').split('/', 1)[1]}", "--", "factory/config.json")
-        paths.append("factory/config.json")
+        git("checkout", "-q", f"origin/{field('Base').split('/', 1)[1]}", "--", target)
+        paths.append(target)
     git("add", *paths)
     git("commit", "-q", "-m", f"round {n}", "--allow-empty")
     git("push", "-q", "-u", "origin", branch)
