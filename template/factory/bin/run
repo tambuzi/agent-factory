@@ -26,9 +26,11 @@ resume the other's jobs. Every agent runs with its role's tools pre-approved: ru
 on a machine you trust with this repo's push access.
 
 Exits 3 when an agent hits a usage or rate limit: the run stops starting agents and
-its last line says which `run --task <key>` resumes it. With `limit_wait_sec` set in
-config.json, a polling run (--poll, --background) instead waits that many seconds once
-no job is active, then polls again and resumes the stopped jobs.
+its last line says which `run --task <key>` resumes it. A polling run waits out the
+limit instead when `limit_wait_sec` in config.json is a positive number of seconds: once
+no job is active it logs the wait and when it polls again, sleeps, and resumes the
+stopped jobs. `limit_wait_sec: null` (the default) means 1800 for a --background run and
+"stop" for a foreground one; 0 always stops.
 """
 
 import json
@@ -90,7 +92,7 @@ def background(argv, runtime):
     cmd = [sys.executable, "-u", str(Path(__file__).resolve()), "--poll", f"{poll:g}"]
     if runtime:
         cmd += ["--runtime", runtime]
-    env = dict(os.environ, PYTHONUNBUFFERED="1")
+    env = dict(os.environ, PYTHONUNBUFFERED="1", FACTORY_BACKGROUND="1")
     with open(os.devnull, "rb") as devnull, open(log, "ab") as out:
         child = subprocess.Popen(cmd, cwd=str(common.REPO), stdin=devnull, stdout=out,
                                  stderr=subprocess.STDOUT, env=env, start_new_session=True)
@@ -166,8 +168,9 @@ def main(argv):
     issue = (argv[argv.index("--task") + 1] if "--task" in argv
              else argv[argv.index("--issue") + 1] if "--issue" in argv else None)
     poll = float(argv[argv.index("--poll") + 1]) if "--poll" in argv else 0
+    detached = os.environ.pop("FACTORY_BACKGROUND", "") == "1"  # set by --background; agents don't inherit it
     from factory_core import driver
-    return driver.run(task=issue, poll=poll)
+    return driver.run(task=issue, poll=poll, background=detached)
 
 
 if __name__ == "__main__":

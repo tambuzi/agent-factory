@@ -5,6 +5,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -163,9 +164,51 @@ def test_a_background_run_waits_out_a_usage_limit(project, bg):
     project.add_issue(1)
     bg()
     assert wait_ready(project), log(project)
-    assert "limit reached (resets 3am); waiting 1s before polling again" in log(project)
+    assert re.search(r"^limit reached \(resets 3am\); waiting 1s before polling again "
+                     r"\(at \d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ\)$", log(project), re.M), log(project)
     res = project.bin("run", "--status", check=False)
     assert res.returncode == 0, res.stdout + log(project)
+
+
+def test_a_background_run_waits_out_a_limit_by_default(project, bg):
+    project.scene(limit={"builder": 1})
+    project.add_issue(1)
+    bg()
+    deadline = time.monotonic() + 120
+    while time.monotonic() < deadline and "waiting 1800s" not in log(project):
+        time.sleep(1)
+    assert "limit reached (resets 3am); waiting 1800s before polling again (at " in log(project), log(project)
+    res = project.bin("run", "--status", check=False)
+    assert res.returncode == 0, res.stdout + log(project)
+    assert "resume with factory/bin/run" not in log(project)
+
+
+def test_a_background_run_with_a_zero_wait_stops_at_a_limit(project, bg):
+    project.config(limit_wait_sec=0)
+    project.scene(limit={"builder": 1})
+    project.add_issue(1)
+    bg()
+    deadline = time.monotonic() + 120
+    while time.monotonic() < deadline and project.bin("run", "--status", check=False).returncode == 0:
+        time.sleep(1)
+    assert project.bin("run", "--status", check=False).stdout == "not running\n", log(project)
+    assert log(project).rstrip().endswith("limit reached (resets 3am); resume with factory/bin/run --task gh:1"), log(project)
+
+
+@pytest.mark.parametrize("value,background,expected", [
+    ("absent", False, 0), ("absent", True, 1800), (None, False, 0), (None, True, 1800),
+    (0, False, 0), (0, True, 0), (5, False, 5), (5, True, 5), (True, True, 0), ("60", True, 0),
+])
+def test_limit_wait_resolves_the_config_value(tmp_path, value, background, expected):
+    cfg = {} if value == "absent" else {"limit_wait_sec": value}
+    (tmp_path / "factory").mkdir()
+    (tmp_path / "factory" / "config.json").write_text(json.dumps(cfg))
+    kit = Path(__file__).resolve().parents[1]
+    code = f"from factory_core import driver; print(driver.limit_wait({background}))"
+    env = dict(os.environ, PYTHONPATH=str(kit / "template" / "factory" / "lib"), FACTORY_REPO=str(tmp_path))
+    res = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=env, timeout=30)
+    assert res.returncode == 0, res.stderr
+    assert float(res.stdout) == expected
 
 
 def test_a_polling_run_still_stops_on_a_limit_by_default(project):
