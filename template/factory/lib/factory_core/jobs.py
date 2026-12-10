@@ -1,8 +1,8 @@
 """Job state: the only writer of factory/jobs/<job-id>/job.json.
 
 Every stage change goes through `advance`, which checks the files that justify it and
-refuses anything else. GitHub side effects that belong to a transition (labels,
-comments, the worktree, the merge) happen here too, so no orchestrator, Claude Code
+refuses anything else. Side effects that belong to a transition (labels, comments,
+the PR on the forge, the worktree, the merge) happen here too, so no orchestrator, Claude Code
 or Kiro, ever improvises them.
 """
 
@@ -18,7 +18,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
-from . import events, integrations, notify, sources
+from . import events, forge, integrations, notify, sources
 from .common import (BIN, CONFIG, JOBS, MARKER, REPO, TERMINAL, WAITING, Refused, body_after_header,
                      current_subtask, first_line, header, job_dir, now, run, section, write_atomic)
 
@@ -45,19 +45,11 @@ def require(cond, msg: str) -> None:
         raise Refused(msg)
 
 
-# ---- GitHub ------------------------------------------------------------------
-
-
-def gh(*args: str) -> str:
-    return run(["gh", *args]).stdout
-
-
-def gh_json(*args: str):
-    return json.loads(gh(*args))
+# ---- The PR, on the repo's forge (GitHub or GitLab) --------------------------
 
 
 def pr_state(job: dict) -> str:
-    return gh_json("pr", "view", str(job["pr"]), "--json", "state")["state"]
+    return forge.get().state(job["pr"])
 
 
 # ---- The job's task, in whichever source it came from ------------------------
@@ -471,7 +463,7 @@ def update_pr_subtasks(job: dict) -> None:
     progress = subtask_progress(job)
     if not progress or not job["pr"]:
         return
-    body = gh_json("pr", "view", str(job["pr"]), "--json", "body").get("body") or ""
+    body = forge.get().body(job["pr"])
     block = f"{SUBTASKS_BEGIN}\n### Sub-tasks\n\n{progress}\n{SUBTASKS_END}"
     i = body.find(SUBTASKS_BEGIN)
     j = body.find(SUBTASKS_END, i) if i >= 0 else -1
@@ -479,7 +471,7 @@ def update_pr_subtasks(job: dict) -> None:
         body = body[:i] + block + body[j + len(SUBTASKS_END):]
     else:
         body += ("\n\n" if body else "") + block
-    gh("pr", "edit", str(job["pr"]), "--body", body)
+    forge.get().set_body(job["pr"], body)
 
 
 def spec_digest(job: dict, waiting: bool) -> str:
@@ -540,7 +532,7 @@ def advance(job: dict, stage: str) -> dict:
         tell(job, f"### Factory: rejected\n\n{reason}")
         mark(job, "rejected")
         if job["pr"]:
-            gh("pr", "close", str(job["pr"]))
+            forge.get().close(job["pr"])
             run(["git", "push", "origin", "--delete", job["branch"]], check=False)
 
     elif old == "intake":
@@ -619,9 +611,9 @@ def advance(job: dict, stage: str) -> dict:
         remote = res.stdout.strip() if res.returncode == 0 else ""
         require(head == remote, f"{job['branch']} isn't pushed: local {head[:7]}, origin {remote[:7] or 'missing'}")
         if not job["pr"]:
-            prs = gh_json("pr", "list", "--head", job["branch"], "--state", "open", "--json", "number,url")
+            prs = forge.get().find_open(job["branch"])
             require(len(prs) == 1, f"expected one open PR from {job['branch']}, found {len(prs)}")
-            job["pr"], job["pr_url"] = prs[0]["number"], prs[0]["url"]
+            job["pr"], job["pr_url"] = prs[0]
             update_pr_subtasks(job)
 
     elif old == "build":  # → needs-human
@@ -718,20 +710,20 @@ def advance(job: dict, stage: str) -> dict:
     if stage == "needs-human":
         body = f"### Factory: needs a human\n\n{body_after_header(d / 'decision.md')}" + acceptance_note(job)
         if job["pr"]:
-            if gh_json("pr", "view", str(job["pr"]), "--json", "isDraft")["isDraft"]:
-                gh("pr", "ready", str(job["pr"]))
-            gh("pr", "comment", str(job["pr"]), "--body", f"{MARKER}\n{body}")
+            if forge.get().is_draft(job["pr"]):
+                forge.get().ready(job["pr"])
+            forge.get().comment(job["pr"], body)
         if not job["pr"] or not job["issue"].startswith("gh:"):
             tell(job, body + (f"\n\nPR: {job['pr_url']}" if job["pr"] else ""))
         mark(job, "needs-human")
 
     if stage == "ready":
-        if gh_json("pr", "view", str(job["pr"]), "--json", "isDraft")["isDraft"]:
-            gh("pr", "ready", str(job["pr"]))
+        if forge.get().is_draft(job["pr"]):
+            forge.get().ready(job["pr"])
         note = acceptance_note(job)
-        gh("pr", "comment", str(job["pr"]), "--body", f"{MARKER}\n### Factory: approved, ready to merge\n\n"
-           f"{body_after_header(d / 'decision.md')}{note}\n\nMerge this PR to ship it, "
-           "or tell the factory what to change with `/factory`.")
+        forge.get().comment(job["pr"], "### Factory: approved, ready to merge\n\n"
+                            f"{body_after_header(d / 'decision.md')}{note}\n\nMerge this PR to ship it, "
+                            "or tell the factory what to change with `/factory`.")
         if not job["issue"].startswith("gh:"):
             tell(job, f"### Factory: approved, ready to merge\n\nPR: {job['pr_url']}{note}")
         mark(job, "approved")
@@ -853,16 +845,16 @@ def steer_commands(job: dict) -> List[dict]:
               c["who"][1:] if on_gh and c["who"].startswith("@") else None, c.get("url"))
              for c in data.comments if not c["factory"]]
     if job["pr"]:
-        allowed = {sources.get("gh").operator()}
-        if on_gh:
+        pr = forge.get()
+        allowed = {pr.operator()}
+        if on_gh and pr.name == "github":
             allowed.add(data.author.lstrip("@"))
-        for c in gh_json("pr", "view", str(job["pr"]), "--json", "comments").get("comments") or []:
-            body = c.get("body") or ""
+        for c in pr.comments(job["pr"]):
+            body = c["body"]
             if body.startswith(MARKER):
                 continue
-            login = (c.get("author") or {}).get("login") or "?"
-            found.append(("pr", f"@{login}", c.get("createdAt") or "", body, login in allowed, login,
-                          c.get("url")))
+            login = c["login"]
+            found.append(("pr", f"@{login}", c["at"], body, login in allowed, login, c.get("url")))
     out = []
     for where, author, at, body, trusted, login, url in found:
         arg = command_arg(body)
@@ -872,8 +864,8 @@ def steer_commands(job: dict) -> List[dict]:
         fp = hashlib.sha256(json.dumps([where, author, at, body]).encode()).hexdigest()
         if fp in handled:
             continue
-        if not trusted and login:
-            trusted = sources.get("gh").can_write(login)
+        if not trusted and login:  # PR comments by the forge's rule, gh: task comments by GitHub's
+            trusted = forge.get().can_write(login) if where == "pr" else sources.get("gh").can_write(login)
         place = f"PR #{job['pr']}" if where == "pr" else job["issue"]
         out.append({"fingerprint": fp, "who": author, "where": place, "time": when, "at": at, "url": url,
                     "body": body, "arg": arg, "trusted": trusted})
@@ -1208,7 +1200,7 @@ def merge(job: dict) -> str:
         if not CONFIG.get("auto_merge"):
             save(advance(sync(job), "ready"))
             return f"{job['id']}: ready: PR #{job['pr']} approved, waiting for a human to merge"
-        merge_on_github(job)
+        merge_on_forge(job)
     except Refused as e:
         return fail(f"The merge failed:\n\n```\n{e}\n```")
     run(["git", "push", "origin", "--delete", job["branch"]], check=False)
@@ -1216,21 +1208,14 @@ def merge(job: dict) -> str:
     return f"{job['id']}: merged PR #{job['pr']}"
 
 
-def merge_on_github(job: dict) -> None:
-    """Un-draft the job's PR and merge it with merge_method, pinned to approved_sha when the job has one.
-    Raises Refused if GitHub refuses (for example because the branch moved after approval)."""
-    if gh_json("pr", "view", str(job["pr"]), "--json", "isDraft")["isDraft"]:
-        gh("pr", "ready", str(job["pr"]))
-    args = ["pr", "merge", str(job["pr"]), f"--{CONFIG.get('merge_method', 'squash')}"]
-    sha = job.get("approved_sha")
-    if sha:  # only the commit the merge gate passed on; jobs from before the pin have none
-        args += ["--match-head-commit", sha]
-    res = run(["gh", *args], check=False)
-    if res.returncode != 0:
-        why = (res.stderr or res.stdout).strip()
-        if sha:
-            raise Refused(f"GitHub refused to merge PR #{job['pr']} at the approved commit {sha[:7]}: {why}")
-        raise Refused(f"`gh {' '.join(args)}` failed: {why}")
+def merge_on_forge(job: dict) -> None:
+    """Un-draft the job's PR and merge it with merge_method, pinned to approved_sha when the job has one
+    (jobs from before the pin have none). Raises Refused if the forge refuses (for example because
+    the branch moved after approval)."""
+    pr = forge.get()
+    if pr.is_draft(job["pr"]):
+        pr.ready(job["pr"])
+    pr.merge(job["pr"], CONFIG.get("merge_method", "squash"), job.get("approved_sha"))
 
 
 def merge_pr(job: dict) -> str:
@@ -1238,7 +1223,7 @@ def merge_pr(job: dict) -> str:
     require(job["stage"] == "ready", f"{job['id']} is in {job['stage']}, not ready")
     require(job["pr"], f"{job['id']} has no PR")
     if pr_state(job) != "MERGED":
-        merge_on_github(job)
+        merge_on_forge(job)
         run(["git", "push", "origin", "--delete", job["branch"]], check=False)
     save(advance(sync(job), "merged"))
     return f"{job['id']}: merged PR #{job['pr']}"

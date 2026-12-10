@@ -9,6 +9,8 @@
   "base_branch": "main",
   "merge_method": "squash",
   "auto_merge": false,
+  "forge": "auto",
+  "gitlab_host": null,
   "labels": {
     "queue": "factory",
     "needs_info": "factory:needs-info",
