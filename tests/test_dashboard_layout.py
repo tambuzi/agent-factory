@@ -42,6 +42,8 @@ const MEASURE = `JSON.stringify({scroll: document.documentElement.scrollWidth, w
   cards: document.querySelectorAll(".card").length,
   badges: document.querySelectorAll(".card .subtask-badge").length,
   subtasks: document.querySelectorAll("#dlg[open] .subtasks li").length,
+  suggestions: document.querySelectorAll("#dlg[open] #dlg-sugg:not([hidden]) li").length,
+  accepts: document.querySelectorAll("#dlg[open] #dlg-sugg:not([hidden]) button[data-k]").length,
   tasks: document.querySelectorAll("#taskrows tr").length})`;
 sock.onopen = async () => {
   const {result: {targetId}} = await send("Target.createTarget", {url: "about:blank"});
@@ -199,6 +201,13 @@ def test_nothing_overflows_at_phone_width(project):
         {"n": 1, "title": f"Add {long_word}", "status": "done", "commits": ["a" * 40, "b" * 40], "rounds": 1,
          "round_limit": 3},
         {"n": 2, "title": long_word * 2, "status": "in-progress", "commits": [], "rounds": 2, "round_limit": 3}]
+    # two suggestions: a posted one with a long unbroken summary, who and url, and a not-relevant one
+    job.setdefault("steer", {})["suggestions"] = [
+        {"k": 1, "who": "@" + long_word, "where": "gh:1", "at": "2026-12-01T10:00:00Z",
+         "url": f"https://github.com/o/r/issues/1#issuecomment-{long_word}", "fingerprint": "f1",
+         "status": "posted", "summary": f"Rename the module to {long_word * 2}.\nKeep the old name as an alias."},
+        {"k": 2, "who": "@mallory", "where": "gh:1", "at": "2026-12-01T10:05:00Z", "url": None,
+         "fingerprint": "f2", "status": "not-relevant", "summary": None}]
     path.write_text(json.dumps(job))
     project.add_issue(2, title=f"Queued task with a long title {long_word} that is not started yet")
     started = start_chrome(browser)
@@ -218,6 +227,7 @@ def test_nothing_overflows_at_phone_width(project):
         board, dialog = views["board"], views["dialog"]
         assert board["cards"] >= 1 and board["tasks"] >= 1, (width, board)
         assert board["badges"] == 1 and dialog["subtasks"] == 2, (width, board["badges"], dialog["subtasks"])
+        assert dialog["suggestions"] == 2 and dialog["accepts"] == 1, (width, dialog)
         for name, view in (("board", board), ("dialog", dialog)):
             assert view["scroll"] <= view["width"] == int(width), (width, name, view)
             assert not view["over"], (width, name, view["over"])

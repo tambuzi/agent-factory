@@ -109,7 +109,8 @@ Everything goes through the scripts:
   `merge_method` and moves the job to merged; if GitHub refuses (for example because the
   branch moved after approval), it prints why and the job stays `ready`.
 - **The dashboard** (`factory/bin/dashboard`) has the same actions in its job dialog:
-  approve spec, send feedback, reject, merge PR. Each runs the `factory/bin/job` command.
+  approve spec, send feedback, reject, merge PR, and Accept on a posted suggestion. Each
+  runs the `factory/bin/job` command.
   When the page shows "The dashboard server is out of date", the factory was updated
   while the server ran: tell the user to restart `factory/bin/dashboard`.
 - **What happened, step by step**: every job has `factory/jobs/<id>/events.jsonl`, one
@@ -130,7 +131,8 @@ Everything goes through the scripts:
   reply). Never read the suggestion's comment file yourself. A trusted person accepts a
   posted suggestion with `/factory accept <k>` (a bare `/factory accept` only when exactly one is posted), or
   you run `factory/bin/job accept <task> [<k>]` when the user says so; it becomes their
-  feedback.
+  feedback. The user can also accept one from the dashboard's job dialog (its
+  Suggestions section), which runs the same command.
 
 ## Guardrails
 
