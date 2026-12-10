@@ -45,7 +45,14 @@ the graph has nothing. Search the team's business knowledge with the **aos** too
   sensible reading obvious, accept that reading and say so.
 - **Never split a task that says not to.** When the task asks for one PR (for example
   "one PR", "in a single PR", "don't split"), don't rescope it: accept the whole task, or
-  ask with NEEDS-INFO if it can't be built as one pull request.
+  ask with NEEDS-INFO if it can't be built as one pull request. This rule is about
+  rescoping only; it doesn't stop you suggesting sub-tasks.
+- **Suggest sub-tasks for a task that fits one PR but not one build step.** Accept it
+  whole with `RESCOPED: no`, and end `## Scope` with a `Suggested sub-tasks:` numbered
+  list in build order, each item a title and a one-line scope. The spec writer turns it
+  into the spec's `## Sub-tasks`, and the builder then builds and gates one item at a
+  time on the same PR. Small tasks get no list. A task too big for one PR is still
+  rescoped as above.
 - **NEEDS-INFO** when a decision only the author can make blocks the work, and the
   code and the team's knowledge don't answer it. Ask the fewest questions that
   unblock it, each answerable in a line.
@@ -76,7 +83,11 @@ RESCOPED: yes | no
 ## Scope
 For ACCEPT: what will be built, in a few lines, and what is left out. This is the
 brief the spec writer follows, so make it specific about behaviour. Leave files and
-implementation to the spec writer.
+implementation to the spec writer. For a task too big for one build step, end with:
+
+Suggested sub-tasks:
+1. <title>: <one-line scope>
+2. <title>: <one-line scope>
 
 ## Left out
 With `RESCOPED: yes`: one `- ` bullet per part of the task you left out, written for

@@ -322,3 +322,47 @@ def test_docs_mention_the_stream():
     for f in ("README.md", "template/.claude/skills/factory/SKILL.md", "template/.kiro/steering/factory.md",
               "template/factory/bin/dashboard"):
         assert "/api/jobs/<job>/events" in (KIT / f).read_text() or "live flow view" in (KIT / f).read_text(), f
+
+
+# ---- Sub-tasks: the card's badge and the dialog's list --------------------------
+
+
+def subtask_views(job):
+    if shutil.which("node") is None:
+        pytest.skip("node isn't installed")
+    html = (KIT / "template" / "factory" / "dashboard.html").read_text()
+    code = (flow_source(html) + "const job = " + json.dumps(job) + ";\n"
+            "process.stdout.write(JSON.stringify({badge: subtaskBadge(job), list: subtaskList(job)}));")
+    res = subprocess.run(["node", "-e", code], capture_output=True, text=True, timeout=30)
+    assert res.returncode == 0, res.stderr
+    return json.loads(res.stdout)
+
+
+def three_subtasks(title2="Add feature 2"):
+    a, b = "a" * 40, "b" * 40
+    return {"subtask": 2, "subtasks": [
+        {"n": 1, "title": "Add feature 1", "status": "done", "commits": [a, b], "rounds": 1, "round_limit": 3},
+        {"n": 2, "title": title2, "status": "in-progress", "commits": [], "rounds": 2, "round_limit": 3},
+        {"n": 3, "title": "Add feature 3", "status": "todo", "commits": [], "rounds": 0, "round_limit": 3}]}
+
+
+def test_jobs_without_sub_tasks_show_no_badge_and_no_list():
+    assert subtask_views({"subtask": None, "subtasks": []}) == {"badge": "", "list": ""}
+    assert subtask_views({}) == {"badge": "", "list": ""}
+
+
+def test_the_badge_and_the_list_show_the_sub_tasks():
+    out = subtask_views(three_subtasks())
+    assert "sub-task 2/3" in out["badge"] and "Add feature 2" in out["badge"]
+    items = out["list"].split("<li")[1:]
+    assert len(items) == 3
+    assert "1. Add feature 1" in items[0] and "done" in items[0] and "round 1/3" in items[0]
+    assert "a" * 7 + "</code>" in items[0] and "b" * 7 + "</code>" in items[0] and "a" * 8 not in items[0]
+    assert "2. Add feature 2" in items[1] and "in progress" in items[1] and "rounds 2/3" in items[1]
+    assert "3. Add feature 3" in items[2] and "to do" in items[2] and "rounds 0/3" in items[2]
+
+
+def test_sub_task_titles_are_escaped():
+    out = subtask_views(three_subtasks("<img src=x onerror=alert(1)>"))
+    for html in out.values():
+        assert "&lt;img" in html and "<img" not in html, html

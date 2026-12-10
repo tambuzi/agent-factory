@@ -64,6 +64,10 @@ A job has at most `max_rounds` build rounds. `factory/bin/job advance` sends the
 build step and the gate runs after each: a PASS goes back to **build** for the next
 sub-task, a FAIL retries the same one (`max_rounds` gate failures per sub-task). After the
 last sub-task passes, the reviewers and the approver review the whole PR once.
+`factory/bin/job advance` keeps the sub-task progress in a `factory:subtasks` section of
+the PR body (between `<!-- factory:subtasks:begin -->` and `<!-- factory:subtasks:end -->`)
+and posts `### Factory: sub-task <k> of <n> passed the gate` on the task on each pass:
+never write either yourself.
 
 ## Files
 

@@ -62,6 +62,11 @@ driver gives the same prompts as the `/factory` skill:
 
 Feedback on a `needs-human` job continues the first sub-task that isn't done.
 
+`factory/bin/job advance` keeps the progress in a `factory:subtasks` section of the PR
+body (between `<!-- factory:subtasks:begin -->` and `<!-- factory:subtasks:end -->`)
+and posts `### Factory: sub-task <k> of <n> passed the gate` on the task on each pass.
+Never write either yourself.
+
 ## Sending the factory a task
 
 - **From this chat**: write the task to the inbox, verbatim, then run it:

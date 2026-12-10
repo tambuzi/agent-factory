@@ -102,6 +102,43 @@ only placed in prompts as text (`Sub-task <k> of <n>: <title>.` for the builder,
 `Sub-tasks: 1 <title> (<short SHAs>); …` line for the reviewers and the approver); no
 script acts on them.
 
+**Sub-task progress in the PR body, on the task and on the dashboard.** For a job with
+sub-tasks and a PR, `jobs.advance` keeps one marked section in the PR body:
+
+```
+<!-- factory:subtasks:begin -->
+### Sub-tasks
+
+- [x] 1. <title>: done (<sha7>, <sha7>)
+- [ ] 2. <title>: in progress
+- [ ] 3. <title>: to do
+<!-- factory:subtasks:end -->
+```
+
+It reads the body with `gh pr view --json body`, replaces the text between the two
+markers (or appends the section after a blank line when they aren't there), and writes
+it back with `gh pr edit --body`; everything outside the markers, the builder's text and
+the task link included, stays byte for byte. It updates the section on `build → gate`
+when that move finds the PR, on `gate → build` after a sub-task's PASS, on `gate → review`
+after the last one, and on `needs-human`/`ready → build`. On each pass it also posts
+`### Factory: sub-task <k> of <n> passed the gate` with the same list (and `PR: <url>`)
+on the task through `jobs.tell`. A failed `gh pr edit` refuses the move like any other
+`gh` call there. A job without sub-tasks never edits the PR body and gets no such comment.
+
+Titles are task text, written into spec.md from the task, so they are treated as data:
+one helper (`jobs.md_text`) collapses a title to one line, HTML-escapes `&`, `<` and
+`>`, and backslash-escapes `` \ ` * _ [ ] | ( ) ``. A title then can't add HTML, a link,
+a table cell or a fake `factory:subtasks` marker, and nothing acts on it. The dashboard
+reads `subtasks`/`subtask` from `job.json` as served: the card shows `sub-task k/n` and
+the current title next to the round (`subtaskBadge`), and the job dialog's Flow section
+lists each sub-task with its status, rounds and short SHAs (`subtaskList`). Both live in
+the page's pure flow block and escape every value with their own escaper.
+
+**Intake can suggest the split.** For a task that fits one PR but is too big for one
+build step, intake accepts it whole (`RESCOPED: no`) and ends `## Scope` with a
+`Suggested sub-tasks:` list. The spec writer turns it into `## Sub-tasks`; no code reads
+the suggestion, and the spec check stays the only thing that enforces the format.
+
 ## Decisions
 
 **One role file, two runtimes.** Claude Code subagents and Kiro CLI agents describe the
