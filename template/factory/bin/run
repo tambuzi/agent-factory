@@ -3,11 +3,23 @@
 
 Usage:
   run [--runtime claude|kiro] [--task KEY | --issue N] [--poll SECONDS]
+  run --background [--runtime claude|kiro] [--poll SECONDS]
+  run --status
+  run --stop
 
-  --runtime   run every agent on this runtime (default: config.json `runtime`, per role)
-  --task KEY  run one task now: gh:12, jira:KG-123, local:<slug>, cmd:<ref>
-  --issue N   same as --task gh:N
-  --poll S    keep watching the queue every S seconds instead of exiting when it's empty
+  --runtime     run every agent on this runtime (default: config.json `runtime`, per role)
+  --task KEY    run one task now: gh:12, jira:KG-123, local:<slug>, cmd:<ref>
+  --issue N     same as --task gh:N
+  --poll S      keep watching the queue every S seconds instead of exiting when it's empty
+  --background  start `run --poll S` (default S: 60) detached from this terminal, so it keeps
+                picking up new tasks after the terminal closes. One at a time.
+  --status      say whether a background run is alive (exit 0) or not (exit 1)
+  --stop        stop the background run: SIGTERM to its process group, SIGKILL after 30s.
+                Its jobs stay where they are and resume with the next `run`.
+
+A background run writes factory/run/run.pid (JSON: pid, started, poll, runtime, log) and
+appends its output to factory/run/run.log. The folder ignores itself in git. A pid file
+whose process is gone is deleted by the next --background, --status or --stop.
 
 Same pipeline, same files and same scripts as /factory in Claude Code, so either can
 resume the other's jobs. Every agent runs with its role's tools pre-approved: run it
@@ -17,23 +29,138 @@ Exits 3 when an agent hits a usage or rate limit: the run stops starting agents 
 its last line says which `run --task <key>` resumes it.
 """
 
+import json
 import os
+import signal
+import subprocess
 import sys
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+
+STOP_WAIT_SEC = 30
+
+
+def _alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def _paths():
+    from factory_core import common
+    d = common.FACTORY / "run"
+    return d, d / "run.pid", d / "run.log"
+
+
+def _current():
+    """The live background run's pid file, or None. A stale or unreadable pid file is deleted."""
+    _, pidfile, _ = _paths()
+    if not pidfile.exists():
+        return None
+    try:
+        info = json.loads(pidfile.read_text())
+        pid = int(info["pid"])
+    except (ValueError, KeyError, TypeError):
+        pid = 0
+    if pid > 0 and _alive(pid):
+        return info
+    pidfile.unlink(missing_ok=True)
+    return None
+
+
+def background(argv, runtime):
+    from factory_core import common
+    running = _current()
+    if running:
+        print(f"run: already running in the background (pid {running['pid']}); "
+              "stop it with factory/bin/run --stop", file=sys.stderr)
+        return 1
+    poll = float(argv[argv.index("--poll") + 1]) if "--poll" in argv else 60.0
+    folder, pidfile, log = _paths()
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / ".gitignore").write_text("*\n")
+    cmd = [sys.executable, "-u", str(Path(__file__).resolve()), "--poll", f"{poll:g}"]
+    if runtime:
+        cmd += ["--runtime", runtime]
+    env = dict(os.environ, PYTHONUNBUFFERED="1")
+    with open(os.devnull, "rb") as devnull, open(log, "ab") as out:
+        child = subprocess.Popen(cmd, cwd=str(common.REPO), stdin=devnull, stdout=out,
+                                 stderr=subprocess.STDOUT, env=env, start_new_session=True)
+    rel = str(log.relative_to(common.REPO))
+    common.write_atomic(pidfile, json.dumps({"pid": child.pid, "started": common.now(), "poll": poll,
+                                             "runtime": runtime, "log": rel}, indent=2) + "\n")
+    print(f"run: started in the background (pid {child.pid}, log {rel})")
+    return 0
+
+
+def status():
+    info = _current()
+    if not info:
+        print("not running")
+        return 1
+    poll = info.get("poll")
+    poll = f"{poll:g}" if isinstance(poll, (int, float)) else poll
+    print(f"running: pid {info['pid']}, started {info.get('started')}, poll {poll}s, "
+          f"runtime {info.get('runtime') or 'config'}, log {info.get('log')}")
+    return 0
+
+
+def _wait_gone(pid: int, seconds: float) -> bool:
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        if not _alive(pid):
+            return True
+        time.sleep(0.2)
+    return not _alive(pid)
+
+
+def stop():
+    info = _current()
+    if not info:
+        print("not running")
+        return 1
+    pid = int(info["pid"])
+    try:
+        os.killpg(pid, signal.SIGTERM)
+    except ProcessLookupError:
+        pass
+    if not _wait_gone(pid, STOP_WAIT_SEC):
+        try:
+            os.killpg(pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        _wait_gone(pid, 5)
+    _paths()[1].unlink(missing_ok=True)
+    print(f"stopped (pid {pid})")
+    return 0
 
 
 def main(argv):
     if "-h" in argv or "--help" in argv:
         print(__doc__.strip())
         return 0
+    if "--status" in argv:
+        return status()
+    if "--stop" in argv:
+        return stop()
+    rt = None
     if "--runtime" in argv:
         rt = argv[argv.index("--runtime") + 1]
         if rt not in ("claude", "kiro"):
             print("run: --runtime is claude or kiro", file=sys.stderr)
             return 2
         os.environ["FACTORY_RUNTIME"] = rt
+    if "--background" in argv:
+        if "--task" in argv or "--issue" in argv:
+            print("run: --background drains the queue; it doesn't take --task or --issue", file=sys.stderr)
+            return 2
+        return background(argv, rt)
     issue = (argv[argv.index("--task") + 1] if "--task" in argv
              else argv[argv.index("--issue") + 1] if "--issue" in argv else None)
     poll = float(argv[argv.index("--poll") + 1]) if "--poll" in argv else 0
