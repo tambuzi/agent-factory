@@ -175,3 +175,101 @@ def test_gitlab_queue_advances_a_job_merged_outside(project):
     project.bin("job", "queue")
     assert project.job(job_id)["stage"] == "merged"
     assert gh_pr_calls(project) == []
+
+
+# ---- Criteria 10 and 11: MR notes steer by user id ----------------------------------
+
+
+def note(project, uid, body, username=None, system=False):
+    """Add a note to the job's MR in the fake glab, far in the future so it counts."""
+    s = project.glab_state()
+    (iid,) = s["mrs"]
+    notes = s["mrs"][iid]["notes"]
+    notes.append({"id": 5000 + len(notes), "body": body, "system": system,
+                  "author": {"id": uid, "username": username or f"user{uid}"},
+                  "created_at": f"2999-01-01T00:00:{len(notes):02d}Z"})
+    project.set_glab_state(s)
+
+
+def members(project, **levels):
+    s = project.glab_state()
+    s["members"].update({k.lstrip("u"): v for k, v in levels.items()})
+    project.set_glab_state(s)
+
+
+def member_calls(project, uid):
+    return glab_calls(project, "api", f"projects/:fullpath/members/all/{uid}")
+
+
+def folder(project, job_id):
+    return project.root / "factory" / "jobs" / job_id
+
+
+def test_gitlab_operator_note_steers_by_id(project):
+    job_id = ready_job(project)
+    note(project, 1, "/factory Use tabs.", username="someone-else")
+    project.bin("job", "queue")
+    job = project.job(job_id)
+    assert job["stage"] == "build" and job["round"] == 2
+    text = (folder(project, job_id) / "feedback-1.md").read_text()
+    assert "Use tabs." in text and f"PR #{job['pr']}" in text
+    assert not glab_calls(project, "api", "projects/:fullpath/members/all/1"), "the operator needs no lookup"
+
+
+def test_gitlab_developer_note_steers(project):
+    job_id = ready_job(project)
+    members(project, u7=30)
+    note(project, 7, "/factory Use tabs.", username="dev")
+    project.bin("job", "queue")
+    assert project.job(job_id)["stage"] == "build"
+    assert "@dev" in (folder(project, job_id) / "feedback-1.md").read_text()
+    assert len(member_calls(project, 7)) == 1
+
+
+def test_gitlab_maintainer_note_steers_a_needs_human_job(project):
+    on_gitlab(project, auto_merge=True)
+    s = project.glab_state()
+    s["new_mr"] = {"head_sha": "f" * 40}
+    project.set_glab_state(s)
+    job_id, out = run_task(project)
+    assert project.job(job_id)["stage"] == "needs-human", out
+    members(project, u8=40)
+    note(project, 8, "/factory Rebase it.", username="maint")
+    project.bin("job", "queue")
+    assert project.job(job_id)["stage"] == "build"
+    assert "Rebase it." in (folder(project, job_id) / "feedback-1.md").read_text()
+
+
+def test_gitlab_untrusted_notes_dont_steer(project):
+    job_id = ready_job(project)
+    members(project, u20=20, u404="404", u30=None)
+    note(project, 20, "/factory Use tabs.", username="reporter")
+    note(project, 20, "/factory reject Nope.", username="reporter")
+    note(project, 404, "/factory approve", username="gone")
+    note(project, 30, "/factory Use tabs.", username="no-level")
+    note(project, 99, "/factory reject Mine now.", username="operator")  # the operator's username, not its id
+    note(project, "1", "/factory Use tabs.", username="operator")  # an id that isn't an integer
+    note(project, 1, "/factory reject System.", system=True)
+    note(project, 1, f"{MARKER}\n/factory reject Marked.")
+    for _ in range(2):
+        project.bin("job", "queue")
+    job = project.job(job_id)
+    assert job["stage"] == "ready"
+    assert not list(folder(project, job_id).glob("feedback-*.md"))
+    assert not (folder(project, job_id) / "rejection.md").exists()
+    assert only_mr(project)["state"] == "opened"
+    for uid in (20, 404, 30, 99):  # each id that sent a live command is asked about once, then cached
+        assert len(member_calls(project, uid)) == 1, uid
+    assert not member_calls(project, 1) and not member_calls(project, "1")
+    assert all(not c[1].startswith("projects/:fullpath/members/all/") or c[1].rsplit("/", 1)[1] in {"20", "404", "30", "99"}
+               for c in glab_calls(project, "api"))
+
+
+def test_gitlab_member_lookups_are_cached_per_process(project):
+    job_id = ready_job(project)
+    members(project, u20=20)
+    note(project, 20, "/factory Use tabs.", username="reporter")
+    note(project, 20, "/factory Use spaces.", username="reporter")
+    project.bin("job", "queue")
+    assert len(member_calls(project, 20)) == 1
+    assert project.job(job_id)["stage"] == "ready"

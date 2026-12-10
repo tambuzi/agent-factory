@@ -5,6 +5,7 @@ and new_mr: fields every MR created from now on starts with."""
 
 import json
 import os
+import re
 import sys
 
 STATE = os.environ["FAKE_GLAB_STATE"]
@@ -40,6 +41,14 @@ def main(a):
     mrs = s.setdefault("mrs", {})
     if a[:2] == ["api", "user"]:
         out(s["operator"])
+    elif a[0] == "api" and re.fullmatch(r"projects/:fullpath/merge_requests/\d+/notes(\?.*)?", a[1]):
+        iid = a[1].split("/")[3]
+        out(sorted(mrs[iid]["notes"], key=lambda n: n["created_at"], reverse=True))  # newest first, as GitLab
+    elif a[0] == "api" and re.fullmatch(r"projects/:fullpath/members/all/\d+", a[1]):
+        level = s.get("members", {}).get(a[1].rsplit("/", 1)[1], "404")
+        if level == "404":
+            fail(s, "glab: 404 Not Found (HTTP 404)")
+        out({"id": int(a[1].rsplit("/", 1)[1]), "access_level": level})
     elif a[:2] == ["mr", "create"]:
         iid = str(len(mrs) + 1)
         mrs[iid] = {"iid": int(iid), "source_branch": opt(a, "--source-branch"),
