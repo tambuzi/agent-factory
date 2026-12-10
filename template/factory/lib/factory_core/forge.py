@@ -128,7 +128,86 @@ class GitHub:
         return out.strip().splitlines()[-1] if out.strip() else ""
 
 
-BACKENDS = {"github": GitHub}
+class GitLab:
+    """Merge requests through `glab`. A PR number is the MR's iid, its URL the MR's web_url."""
+
+    name = "gitlab"
+    STATES = {"opened": "OPEN", "merged": "MERGED", "closed": "CLOSED", "locked": "CLOSED"}
+
+    def __init__(self):
+        self._operator: Optional[dict] = None
+
+    def _glab(self, *args: str) -> str:
+        return run(["glab", *args]).stdout
+
+    def _json(self, *args: str):
+        return json.loads(self._glab(*args))
+
+    def _view(self, n) -> dict:
+        return self._json("mr", "view", str(n), "-F", "json")
+
+    def find_open(self, branch: str) -> List[Tuple[int, str]]:
+        mrs = self._json("mr", "list", "--source-branch", branch, "-F", "json") or []
+        return [(m["iid"], m["web_url"]) for m in mrs if m.get("state") == "opened"]
+
+    def exists(self, branch: str) -> bool:
+        return bool(self.find_open(branch))
+
+    def state(self, n) -> str:
+        return self.STATES.get(self._view(n).get("state") or "", "OPEN")
+
+    def is_draft(self, n) -> bool:
+        return bool(self._view(n).get("draft"))
+
+    def body(self, n) -> str:
+        return self._view(n).get("description") or ""
+
+    def set_body(self, n, text: str) -> None:
+        self._glab("mr", "update", str(n), "--description", text)
+
+    def comment(self, n, body: str) -> None:
+        self._glab("mr", "note", str(n), "-m", f"{MARKER}\n{body}")
+
+    def ready(self, n) -> None:
+        self._glab("mr", "update", str(n), "--ready")
+
+    def close(self, n) -> None:
+        self._glab("mr", "close", str(n))
+
+    def merge(self, n, method: str, sha: Optional[str]) -> None:
+        """Merge with `method` (squash/rebase/merge), pinned to `sha` when given. Raises Refused if
+        GitLab refuses or leaves the MR unmerged (for example a merge set to wait for a pipeline)."""
+        args = ["mr", "merge", str(n), "--yes"] + {"squash": ["--squash"], "rebase": ["--rebase"]}.get(method, [])
+        if sha:
+            args += ["--sha", sha]
+        res = run(["glab", *args], check=False)
+        why = (res.stderr or res.stdout).strip()
+        if res.returncode == 0 and self.state(n) != "MERGED":
+            res.returncode, why = 1, "the MR isn't merged after `glab mr merge`"
+        if res.returncode != 0:
+            if sha:
+                raise Refused(f"GitLab refused to merge MR !{n} at the approved commit {sha[:7]}: {why}")
+            raise Refused(f"`glab {' '.join(args)}` failed: {why}")
+
+    def comments(self, n) -> List[dict]:
+        return []  # MR notes don't steer a job yet: they need GitLab's trust rule
+
+    def operator(self) -> str:
+        if self._operator is None:
+            self._operator = self._json("api", "user")
+        return self._operator.get("username") or "?"
+
+    def can_write(self, user: str) -> bool:
+        return False
+
+    def create_draft(self, base: str, head: str, title: str, body: str) -> str:
+        out = self._glab("mr", "create", "--draft", "--source-branch", head, "--target-branch", base,
+                         "--title", title, "--description", body, "--yes")
+        urls = [line.strip() for line in out.splitlines() if line.strip().startswith("http")]
+        return urls[-1] if urls else out.strip()
+
+
+BACKENDS = {"github": GitHub, "gitlab": GitLab}
 _forge = None
 
 
@@ -136,8 +215,5 @@ def get():
     """The repo's forge, detected once per process."""
     global _forge
     if _forge is None:
-        name = detect(CONFIG, origin_url() if (CONFIG.get("forge") or "auto") == "auto" else None)
-        if name not in BACKENDS:
-            raise Refused(f"the {name} forge isn't supported yet")
-        _forge = BACKENDS[name]()
+        _forge = BACKENDS[detect(CONFIG, origin_url() if (CONFIG.get("forge") or "auto") == "auto" else None)]()
     return _forge
