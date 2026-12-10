@@ -95,6 +95,7 @@ task (gh / jira / local / cmd, labeled or queued)
 | Dashboard warns when its server is older than the code on disk (`version`/`disk_version` in `/api/info`, restart banner) and keeps a failed job action's error in the open dialog | Done |
 | Sub-tasks: a spec's optional `## Sub-tasks` section is checked, recorded in `job.json`, and built and gated one sub-task at a time on one PR (`gate → build` on PASS, `max_rounds` gate failures per sub-task, resume from the first unfinished one), then reviewed once | Done |
 | Sub-task progress: a marked `factory:subtasks` section in the PR body, a comment on the task on each sub-task pass, the current sub-task and the list on the dashboard (titles escaped), and intake's `Suggested sub-tasks:` for the spec writer | Done |
+| GitLab merge requests: a forge layer (`forge`, `gitlab_host`, `auto` from origin's host) with `gh` and `glab` backends, `factory/bin/pr` for the builder, MR notes trusted by user id (operator or Developer+, fails closed), `doctor` forge and `glab auth` lines | Done |
 
 ## Next, for the team
 

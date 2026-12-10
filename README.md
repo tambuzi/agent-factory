@@ -112,8 +112,16 @@ Install the agent factory in this project from ~/Projects/agent-factory (read it
 ```
 
 [`INSTALL.md`](INSTALL.md) walks the agent through filling `factory/checks.sh`, tailoring
-the reviewers, and verifying. You need `python3` ≥ 3.9, `git`, an authenticated `gh`,
-and Claude Code and/or `kiro-cli`.
+the reviewers, and verifying. You need `python3` ≥ 3.9, `git`, an authenticated `gh`
+(or `glab` on GitLab), and Claude Code and/or `kiro-cli`.
+
+**GitHub or GitLab.** PRs go through a small forge layer. `forge` in `config.json`
+(`"auto"`, the default) picks GitLab when `origin`'s host is `gitlab.com` or
+`gitlab_host`, and GitHub otherwise; set `"github"` or `"gitlab"` to force one. On GitLab the
+factory opens, comments on, marks ready and merges merge requests with `glab`, and
+`job.json`'s `pr` is the MR's iid. Tasks still come from the local inbox, Jira or a
+command there: GitLab issues aren't a task source, and the gate stays `checks.sh`, not
+GitLab CI.
 
 ## Commands (inside a project)
 
@@ -124,7 +132,8 @@ factory/bin/job queue | summary | show <job> | submit | answer <task> | feedback
 factory/bin/job merge-pr <task>        merge a ready job's PR now (merge_method) and mark it merged
 factory/bin/sources status | sync       task sources; sync runs the Jira courier when needed
 factory/bin/dashboard                  web view: queue, New task form, job actions (approve, feedback, reject, merge-pr, accept), live flow view
-factory/bin/doctor                     tools, runtimes, integrations, rendered agents
+factory/bin/doctor                     tools, forge, runtimes, integrations, rendered agents
+factory/bin/pr exists|open             the builder's PR step on the forge (GitHub PR or GitLab MR)
 factory/bin/render [--check]           roles → .claude/agents + .kiro/agents
 ```
 
@@ -132,7 +141,7 @@ You approve by merging the PR. With `auto_merge: false` (the default) an approve
 waits in `ready` with the PR labeled `factory:approved`; merge it on GitHub, with
 `factory/bin/job merge-pr <task>`, or with **Merge PR** in the dashboard's job dialog.
 The factory's merges are pinned to the commit the merge gate passed (`approved_sha`):
-if the branch moved after approval, GitHub refuses and the job stays `ready`.
+if the branch moved after approval, GitHub (or GitLab) refuses and the job stays `ready`.
 After updating the factory, restart `factory/bin/dashboard`: a server started before the
 update runs the old code. The page warns with a banner ("The dashboard server is out of
 date") when it wasn't restarted, and a job action that fails shows its error in the dialog.
@@ -142,7 +151,7 @@ The dialog also approves a spec, sends feedback and rejects a waiting job; each 
 runs the matching `factory/bin/job` command.
 
 **Steering by comment.** A waiting job (`spec-review`, `needs-human`, `ready`) also
-takes orders from a comment on its task or, on GitHub, its PR: `/factory approve`
+takes orders from a comment on its task or its PR (or GitLab MR): `/factory approve`
 approves a spec, `/factory reject <reason>` rejects the job, and `/factory <anything
 else>` is feedback (back to the spec writer, or a new build round). `job queue` reads
 them, so `/factory run`, `run --poll` and the dashboard all act on them. The factory
@@ -201,7 +210,8 @@ DESIGN.md                         how it works and why
   reaches agents only as quoted data. The Jira courier copies ticket text and the
   scripts validate what it hands back; a ticket without the label never becomes a task.
 - `/factory` comments act only when they come from someone trusted (the task's author,
-  the operator, and on GitHub anyone with write access to the repo), were
+  the operator, and on GitHub anyone with write access to the repo; on a GitLab MR, the
+  operator's user id or a member with Developer access or more, checked by id), were
   written after the job started waiting, and haven't acted before. Others get one
   notice per job, except feedback, which becomes a suggestion: the outsider's text is
   read only by the triage agent, which a hook confines to its inputs and one output file, and only its summary, accepted with
