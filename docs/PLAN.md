@@ -96,7 +96,7 @@ task (gh / jira / local / cmd, labeled or queued)
 | Sub-tasks: a spec's optional `## Sub-tasks` section is checked, recorded in `job.json`, and built and gated one sub-task at a time on one PR (`gate → build` on PASS, `max_rounds` gate failures per sub-task, resume from the first unfinished one), then reviewed once | Done |
 | Background run: `run --background`/`--status`/`--stop` (detached session, `factory/run/run.pid` and `run.log`, one at a time, process-group stop), and `limit_wait_sec` so a polling run waits out a usage limit (1800s by default for a background run) | Done |
 | Sub-task progress: a marked `factory:subtasks` section in the PR body, a comment on the task on each sub-task pass, the current sub-task and the list on the dashboard (titles escaped), and intake's `Suggested sub-tasks:` for the spec writer | Done |
-| Quick checks for the builder's Stop hook: `gate --hook` runs an executable `factory/checks-quick.sh` (with `FACTORY_BASE`) when the project has one; the gate always runs the full `checks.sh`; the quick script is a protected path | Done |
+| GitLab merge requests: a forge layer (`forge`, `gitlab_host`, `auto` from origin's host) with `gh` and `glab` backends, `factory/bin/pr` for the builder, MR notes trusted by user id (operator or Developer+, fails closed), `doctor` forge and `glab auth` lines | Done |
 
 ## Next, for the team
 

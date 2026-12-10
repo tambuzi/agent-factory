@@ -1,5 +1,5 @@
-"""A throwaway project with a bare `origin`, the factory installed, a fake `gh` on PATH and
-a fake agent runtime. Each factory script runs as a real subprocess against it."""
+"""A throwaway project with a bare `origin`, the factory installed, a fake `gh` and a fake
+`glab` on PATH and a fake agent runtime. Each factory script runs as a real subprocess against it."""
 
 import json
 import os
@@ -52,14 +52,20 @@ def sh(argv, cwd, env=None, input=None, check=True):
 
 
 class Project:
-    def __init__(self, root: Path, env: dict, state: Path, scenario: Path):
-        self.root, self.env, self.state, self.scenario = root, env, state, scenario
+    def __init__(self, root: Path, env: dict, state: Path, scenario: Path, glab: Path):
+        self.root, self.env, self.state, self.scenario, self.glab = root, env, state, scenario, glab
 
     def bin(self, name, *args, check=True, input=None):
         return sh([self.root / "factory" / "bin" / name, *args], self.root, self.env, input=input, check=check)
 
     def gh_state(self):
         return json.loads(self.state.read_text())
+
+    def glab_state(self):
+        return json.loads(self.glab.read_text())
+
+    def set_glab_state(self, s):
+        self.glab.write_text(json.dumps(s))
 
     def add_issue(self, n, title="Add a feature file", labels=("factory",), body="Please add feature.txt."):
         s = self.gh_state()
@@ -103,14 +109,17 @@ def project(tmp_path):
     tmp_path = tmp_path.resolve()
     origin, root, fakebin = tmp_path / "origin.git", tmp_path / "proj", tmp_path / "bin"
     fakebin.mkdir()
-    shutil.copy(FAKES / "gh", fakebin / "gh")
-    (fakebin / "gh").chmod((fakebin / "gh").stat().st_mode | stat.S_IEXEC)
+    for fake in ("gh", "glab"):
+        shutil.copy(FAKES / fake, fakebin / fake)
+        (fakebin / fake).chmod((fakebin / fake).stat().st_mode | stat.S_IEXEC)
     state, scenario = tmp_path / "gh.json", tmp_path / "scenario.json"
     state.write_text(json.dumps({"operator": "operator", "issues": {}, "prs": {}}))
     scenario.write_text("{}")
+    glab = tmp_path / "glab.json"
+    glab.write_text(json.dumps({"operator": {"id": 1, "username": "operator"}, "mrs": {}, "members": {}}))
     env = dict(os.environ,
                PATH=f"{fakebin}:{os.environ['PATH']}",
-               FAKE_GH_STATE=str(state), FAKE_SCENARIO=str(scenario),
+               FAKE_GH_STATE=str(state), FAKE_GLAB_STATE=str(glab), FAKE_SCENARIO=str(scenario),
                FACTORY_FAKE_AGENT=f"python3 {FAKES / 'agent.py'}",
                CLAUDE_CONFIG_DIR=str(tmp_path / "claude-config"),
                GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t")
@@ -135,4 +144,4 @@ def project(tmp_path):
     sh(["git", "add", "."], root, env)
     sh(["git", "commit", "-q", "-m", "install factory"], root, env)
     sh(["git", "push", "-q", "origin", "main"], root, env)
-    return Project(root, env, state, scenario)
+    return Project(root, env, state, scenario, glab)

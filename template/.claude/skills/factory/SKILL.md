@@ -85,7 +85,8 @@ you and the agents never change it except through the scripts.
 ```
 <repo>/factory/config.json                    concurrency, rounds, labels, notify, runtimes, routing, integrations
 <repo>/factory/roles/<role>.md                the single source of each agent (render → .claude/agents, .kiro/agents)
-<repo>/factory/bin/job | gate | route | agent | learn | run | render | doctor | sources | dashboard
+<repo>/factory/bin/job | gate | route | agent | learn | run | render | doctor | sources | dashboard | pr
+<repo>/factory/bin/pr exists|open             the builder's PR step: a GitHub PR or a GitLab MR (config `forge`)
 <repo>/factory/inbox/                         local tasks (gitignored)
 <repo>/factory/jobs/<id>/job.json             the job's state; the dashboard reads it
 <repo>/factory/jobs/<id>/issue.md             the task, quoted as data
@@ -198,7 +199,8 @@ each one, `factory/bin/job sync <id>`. When all have finished:
 **approve.** Read `decision.md`'s first line:
 
 - `APPROVE`: `factory/bin/job merge <id>`. It syncs the branch with the base, runs the
-  gate again and pushes; then merges the PR (`auto_merge: true`) or moves the job to
+  gate again and pushes; then merges the PR (`auto_merge: true`; `gh pr merge` on GitHub,
+  `glab mr merge` on GitLab, by config `forge`) or moves the job to
   `ready` with the PR labeled `factory:approved` for a human to merge. On any failure
   it moves the job to `needs-human` and says why.
 - `ESCALATE`: `factory/bin/job advance <id> needs-human`.
@@ -280,13 +282,14 @@ feature, ask.
 - **Rejecting a waiting job**: `factory/bin/job reject <n>` with their reason on stdin.
   It posts the reason, removes the labels, closes the PR, and moves the job to Done.
 - **Merging a ready job's PR**, only when the user asks: `factory/bin/job merge-pr <n>`.
-  It merges only the approved commit (`--match-head-commit <approved_sha>`) with
-  `merge_method`, deletes the branch and moves the job to merged. If GitHub refuses (for
+  It merges only the approved commit with `merge_method` (`gh pr merge --match-head-commit
+  <approved_sha>` on GitHub, `glab mr merge --sha <approved_sha> --auto-merge=false` on GitLab), deletes the
+  branch and moves the job to merged. If the forge refuses (for
   example because the branch moved after approval), it prints why and the job stays
   `ready`; tell the user the reason.
 - **Steering from the task or PR**: users (and their trusted teammates) can also
   comment `/factory approve`, `/factory reject <reason>` or `/factory <feedback>` on a
-  waiting job's task or, on GitHub, its PR. The next `factory/bin/job queue` acts on it.
+  waiting job's task or its PR (a GitLab MR on a GitLab repo). The next `factory/bin/job queue` acts on it.
   Feedback from anyone else becomes a numbered suggestion, triaged and posted on the
   task; a trusted person accepts it with `/factory accept <k>` (a bare `/factory accept`
   works only while exactly one is posted).
