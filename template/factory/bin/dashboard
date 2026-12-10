@@ -9,7 +9,9 @@ Listens on 127.0.0.1 only. Every request, reads included, needs a loopback Host 
 (127.0.0.1 or localhost), so a DNS-rebinding page can't read job files through it.
 Writes also need the `X-Factory: 1` header and a same-origin request, so other web pages
 open in your browser can't post to it. Job actions (POST /api/jobs/<job>/<action>, JSON only) run `factory/bin/job`
-with the same name: approve-spec, feedback, reject, merge-pr.
+with the same name: approve-spec, feedback, reject, merge-pr, accept. feedback and reject take
+{"text": "..."}; accept takes {"k": n}, a JSON integer >= 1 naming a posted suggestion, and runs
+`factory/bin/job accept <job> <k>` (the page's Suggestions section sends it).
 
 GET /api/jobs/<job>/events is a Server-Sent Events stream for the job dialog's live flow
 view: every complete line of the job's events.jsonl (`event: event`, `id:` its line number,
@@ -45,7 +47,7 @@ from factory_core import sources  # noqa: E402
 from factory_core.common import BIN, CONFIG, FACTORY, JOBS, REPO, Refused  # noqa: E402
 
 MAX_BODY = 200_000
-ACTIONS = ("approve-spec", "feedback", "reject", "merge-pr")
+ACTIONS = ("approve-spec", "feedback", "reject", "merge-pr", "accept")
 TEXT_ACTIONS = ("feedback", "reject")
 JOB_ID = re.compile(r"[0-9]{3,}-[a-z0-9-]+")
 TASK_KEY = re.compile(r"[a-z]+:[A-Za-z0-9._-]+")
@@ -221,7 +223,13 @@ class Handler(SimpleHTTPRequestHandler):
             text = data.get("text")
             if not isinstance(text, str) or not text.strip():
                 return self._json(400, {"error": "text is required"})
-        res = subprocess.run([str(BIN / "job"), action, job_id], input=text or "",
+        argv = [str(BIN / "job"), action, job_id]
+        if action == "accept":
+            k = data.get("k")
+            if type(k) is not int or k < 1:  # bool is an int subclass: refuse true too
+                return self._json(400, {"error": "k must be a positive integer"})
+            argv.append(str(k))
+        res = subprocess.run(argv, input=text or "",
                              capture_output=True, text=True)
         if res.returncode != 0:
             err = res.stderr.strip()
