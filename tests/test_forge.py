@@ -2,6 +2,7 @@
 
 import json
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -87,3 +88,56 @@ def test_forge_bin_pr_refuses_a_bad_forge(project):
     p.write_text(json.dumps(dict(json.loads(p.read_text()), forge="bogus")))
     res = project.bin("pr", "exists", "feat", check=False)
     assert res.returncode == 2 and "bogus" in res.stderr
+
+
+# ---- doctor ----------------------------------------------------------------------
+
+
+def doctor_lines(project, env=None):
+    res = sh([project.root / "factory" / "bin" / "doctor"], project.root, env or project.env, check=False)
+    return res.stdout.splitlines()
+
+
+def test_forge_doctor_on_github_by_default(project):
+    lines = doctor_lines(project)
+    assert "ok    forge: github (from origin)" in lines
+    assert any(l.startswith("ok    gh auth") for l in lines)
+    assert not any("glab auth" in l for l in lines)
+
+
+def test_forge_doctor_on_gitlab_checks_glab(project, tmp_path):
+    project.config(forge="gitlab")
+    lines = doctor_lines(project)
+    assert "ok    forge: gitlab (from config)" in lines
+    assert any(l.startswith("ok    glab auth") for l in lines)
+    assert not any("gh auth" in l for l in lines)
+    nobin = tmp_path / "no-glab"
+    nobin.mkdir()
+    fakebin = Path(project.env["FAKE_GH_STATE"]).parent / "bin"
+    (nobin / "gh").symlink_to(fakebin / "gh")
+    env = dict(project.env, PATH=f"{nobin}:{project.env['PATH'].split(':', 1)[1]}")
+    lines = doctor_lines(project, env)
+    assert any(l.startswith("FAIL  glab auth") for l in lines), lines
+
+
+def test_forge_doctor_refuses_a_bad_forge(project):
+    p = project.root / "factory" / "config.json"
+    p.write_text(json.dumps(dict(json.loads(p.read_text()), forge="bogus")))
+    assert any(l.startswith("FAIL  forge") and "bogus" in l for l in doctor_lines(project))
+
+
+# ---- builder role and docs ---------------------------------------------------------
+
+
+def test_forge_builder_role_and_docs_point_at_the_forge():
+    builder = (KIT / "template" / "factory" / "roles" / "builder.md").read_text()
+    assert "gh pr create" not in builder
+    for path in ("template/factory/roles/builder.md", "template/.claude/skills/factory/SKILL.md",
+                 "template/.kiro/steering/factory.md"):
+        assert "factory/bin/pr" in (KIT / path).read_text(), path
+    install = (KIT / "INSTALL.md").read_text()
+    assert '"forge"' in install and "gitlab_host" in install
+    for path in ("README.md", "DESIGN.md", "docs/PLAN.md"):
+        assert "gitlab" in (KIT / path).read_text().lower(), path
+    design = (KIT / "DESIGN.md").read_text()
+    assert "access_level" in design and "user id" in design

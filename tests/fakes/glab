@@ -39,7 +39,9 @@ def main(a):
     s = load()
     s.setdefault("calls", []).append(a)
     mrs = s.setdefault("mrs", {})
-    if a[:2] == ["api", "user"]:
+    if a[:2] == ["auth", "status"]:
+        print("Logged in to gitlab.test as operator")
+    elif a[:2] == ["api", "user"]:
         out(s["operator"])
     elif a[0] == "api" and re.fullmatch(r"projects/:fullpath/merge_requests/\d+/notes(\?.*)?", a[1]):
         iid = a[1].split("/")[3]
