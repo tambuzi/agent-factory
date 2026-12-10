@@ -11,7 +11,9 @@ Stop and tell the user if any of these fail:
 
 - It's a git repo with an `origin` on GitHub, and `gh auth status` shows a user who
   can push to it and manage its labels. On GitLab instead: `glab auth status` shows a
-  user who can push and open merge requests. Install without `--labels` (the labels are
+  user who can push and open merge requests, and `origin` is the GitLab project's URL
+  (`https://<host>/<group>/<project>.git` or `git@<host>:<group>/<project>.git`): every
+  `glab` call is pinned to it. Install without `--labels` (the labels are
   GitHub-only), then set `sources.github.enabled` to `false` in `factory/config.json`.
 - Its default branch exists on `origin`.
 - `python3 --version` is 3.9 or later.

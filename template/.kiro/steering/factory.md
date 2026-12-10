@@ -108,7 +108,7 @@ Everything goes through the scripts:
 - **Reject a waiting job**: `factory/bin/job reject <task>` with the reason on stdin.
 - **Merge a ready job's PR when the user asks**: `factory/bin/job merge-pr <task>`. It
   merges only the approved commit with `merge_method` (`gh pr merge --match-head-commit
-  <approved_sha>` on GitHub, `glab mr merge --sha <approved_sha>` on GitLab, by config
+  <approved_sha>` on GitHub, `glab mr merge --sha <approved_sha> --auto-merge=false` on GitLab, by config
   `forge`) and moves the job to merged; if the forge refuses (for example because the
   branch moved after approval), it prints why and the job stays `ready`.
 - **The dashboard** (`factory/bin/dashboard`) has the same actions in its job dialog:

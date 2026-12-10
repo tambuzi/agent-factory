@@ -275,7 +275,7 @@ feature, ask.
   It posts the reason, removes the labels, closes the PR, and moves the job to Done.
 - **Merging a ready job's PR**, only when the user asks: `factory/bin/job merge-pr <n>`.
   It merges only the approved commit with `merge_method` (`gh pr merge --match-head-commit
-  <approved_sha>` on GitHub, `glab mr merge --sha <approved_sha>` on GitLab), deletes the
+  <approved_sha>` on GitHub, `glab mr merge --sha <approved_sha> --auto-merge=false` on GitLab), deletes the
   branch and moves the job to merged. If the forge refuses (for
   example because the branch moved after approval), it prints why and the job stays
   `ready`; tell the user the reason.

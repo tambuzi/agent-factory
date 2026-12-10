@@ -147,8 +147,17 @@ with the PR operations the factory uses (find, view, edit body, comment, ready, 
 merge, list comments, operator, write access, open a draft), normalising PR states to
 `OPEN`, `MERGED` and `CLOSED`. The GitHub backend makes the same `gh pr …` calls as
 before. The GitLab backend uses `glab mr …` and `glab api`, maps `squash`/`rebase`/`merge`
-to `--squash`/`--rebase`/nothing, pins merges with `--sha <approved_sha>` and checks the
-MR is merged afterwards. `forge: "auto"` matches `origin`'s host exactly (`gitlab.com` or
+to `--squash`/`--rebase`/nothing, pins merges with `--sha <approved_sha>`, merges now or
+fails (`--auto-merge=false`: it never leaves merge-when-pipeline-succeeds set on the MR)
+and checks the MR is merged afterwards. Every `glab` call is pinned to `origin`'s project,
+resolved once from `origin`'s configured URL (the same URL detection reads): `-R
+https://<host>/<path>` on `glab mr …`, and `projects/<url-encoded path>/…` with `--hostname
+<host>` on `glab api`. glab's own choice of remote is never used, so an `upstream` or fork
+remote next to `origin` can't change which project's MRs, notes or members the factory
+reads. When `origin` isn't a GitLab project URL, the GitLab backend refuses to start.
+These `glab` calls are checked against the fake `glab` in `tests/`; a smoke test on a real
+GitLab project is still pending, so try `auto_merge` there by hand before relying on it.
+`forge: "auto"` matches `origin`'s host exactly (`gitlab.com` or
 `gitlab_host`), so a GitHub path such as `github.com/gitlab.com/x` stays GitHub. The
 builder opens its PR through `factory/bin/pr`, which takes the branch and base as
 arguments and never loads `job.json`: the driver holds the job's lock while the builder
@@ -345,7 +354,7 @@ A command counts only if all of these hold:
 - on a GitLab MR the rule is by numeric user id, never by username or display name.
   System notes (`"system": true`) and notes starting with `<!-- factory -->` are skipped
   entirely. A note's `author.id` is trusted when it equals the operator's id
-  (`glab api user`) or when `glab api projects/:fullpath/members/all/<id>` gives an
+  (`glab api user`) or when `glab api projects/<origin's project>/members/all/<id>` gives an
   `access_level` of 30 or more (Developer and up, inherited group membership included).
   It looks up only positive integer ids, only for commands that survive the other checks,
   once per id per process. Any failure (non-zero exit, 404, bad JSON, no
