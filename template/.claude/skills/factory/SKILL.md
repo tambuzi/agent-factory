@@ -282,7 +282,8 @@ feature, ask.
   Feedback from anyone else becomes a numbered suggestion, triaged and posted on the
   task; a trusted person accepts it with `/factory accept <k>` (a bare `/factory accept`
   works only while exactly one is posted).
-- **Accepting a suggestion**, only when the user says so: `factory/bin/job accept <n> [<k>]`.
+- **Accepting a suggestion**, only when the user says so: `factory/bin/job accept <n> [<k>]`
+  (the user can also accept one from the dashboard's job dialog, which runs the same command).
   It sends the posted summary as their feedback (spec feedback on `spec-review`, a build
   round on `needs-human`/`ready`); continue at **spec** or **build** as for `job feedback`.
 - **An answer to a `needs-info` question**: relay it to the task's source, verbatim,
@@ -302,7 +303,8 @@ feature, ask.
     `factory/bin/sources sync` (courier) and **/factory run jira:<KEY>**.
 - **The web view**: `factory/bin/dashboard` serves the board, the queue of every source
   and a form that adds tasks to the inbox, at http://127.0.0.1:8765/. The job dialog
-  also has the human actions above (approve spec, feedback, reject, `job merge-pr`); each
+  also has the human actions above (approve spec, feedback, reject, `job merge-pr`, and
+  **Accept** on a posted suggestion for `job accept <job> <k>`); each
   runs the same `factory/bin/job` command. After one, continue the job as above. The
   dialog also shows the job's flow (steps, rounds, what's running now) and updates live
   from `GET /api/jobs/<job>/events` (polling every 2 s when opened as a static file).

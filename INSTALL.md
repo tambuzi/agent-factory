@@ -152,7 +152,8 @@ approve → learn, one PR per issue. State is in `factory/jobs/` (gitignored);
 `factory/bin/job` is its only writer. Checks: `factory/checks.sh` plus qa-review.
 Agents: edit `factory/roles/`, then `factory/bin/render`. Web view and new tasks:
 `factory/bin/dashboard`, then http://127.0.0.1:8765/. Its job dialog approves a spec,
-sends feedback, rejects a waiting job and merges a ready job's PR (`job merge-pr`).
+sends feedback, rejects a waiting job, merges a ready job's PR (`job merge-pr`) and
+accepts a posted suggestion (`job accept`).
 Restart `factory/bin/dashboard` after updating the factory; the page warns when it
 wasn't (the server's code differs from the code on disk).
 

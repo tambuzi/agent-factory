@@ -61,7 +61,8 @@ task (gh / jira / local / cmd, labeled or queued)
 - **Headless:** `factory/bin/run --runtime claude|kiro [--task KEY]`.
 - **Kiro chat:** `#factory` steering. It submits tasks and runs the driver.
 - **Web view:** `factory/bin/dashboard` shows the board, the queue across sources and a New task form,
-  and acts on waiting jobs from the job dialog: approve spec, feedback, reject, merge PR (`job merge-pr`).
+  and acts on waiting jobs from the job dialog: approve spec, feedback, reject, merge PR (`job merge-pr`),
+  accept a posted suggestion (`job accept`, from the dialog's Suggestions section).
   It listens on 127.0.0.1 only and refuses cross-site posts and non-loopback Host headers, on reads too.
   The header shows running, waiting-on-you, done-today and cost totals; cards carry a step bar and a
   next-step line. The job detail view shows the live flow, the timeline from `events.jsonl` and the job's
@@ -90,6 +91,7 @@ task (gh / jira / local / cmd, labeled or queued)
 | Acceptance tests with evidence: `qa_review.acceptance` runs the spec's criteria as qa-review UACs in the gate, saves the HTML/PDF report and a per-UAC table in `checks.md` and the ready/needs-human comment | Done |
 | Factory fixes: merges pinned to `approved_sha` (`--match-head-commit`), the run log shows each agent's verdict, a usage/rate limit stops the run (exit 3, `limit` event, resume with `--task`), rescoped jobs say `Part of`, post their leftovers once and keep the task open | Done |
 | Untrusted `/factory` feedback as suggestions: queued with a flood cap (`steer.untrusted`, `steer.max_suggestions`), judged and summarised by the `triage` agent (file tools confined by the `triage-guard` hook), posted, and turned into feedback only by a trusted `/factory accept [<k>]` or `job accept` | Done |
+| Accepting a suggestion from the dashboard: the job dialog lists the job's suggestions (escaped, safe links only) with an **Accept** button on posted ones, which posts `{"k": n}` to `/api/jobs/<job>/accept` and runs `job accept` | Done |
 | Dashboard warns when its server is older than the code on disk (`version`/`disk_version` in `/api/info`, restart banner) and keeps a failed job action's error in the open dialog | Done |
 | Sub-tasks: a spec's optional `## Sub-tasks` section is checked, recorded in `job.json`, and built and gated one sub-task at a time on one PR (`gate → build` on PASS, `max_rounds` gate failures per sub-task, resume from the first unfinished one), then reviewed once | Done |
 | Sub-task progress: a marked `factory:subtasks` section in the PR body, a comment on the task on each sub-task pass, the current sub-task and the list on the dashboard (titles escaped), and intake's `Suggested sub-tasks:` for the spec writer | Done |

@@ -380,7 +380,11 @@ Only a trusted person turns a posted suggestion into work: `/factory accept <k>`
 a bare `/factory accept` when exactly one is posted; with more, it gets one "say which"
 reply and does nothing, so a suggestion posted after the comment can't be accepted unseen)
 in a comment, steered like any trusted
-command (it waits for a free slot), or `factory/bin/job accept <job> [<k>]`. Accepting
+command (it waits for a free slot), `factory/bin/job accept <job> [<k>]`, or the
+**Accept** button of a posted suggestion in the dashboard's job dialog (accepting from the
+dashboard posts `{"k": n}` to `POST /api/jobs/<job>/accept`; the server refuses anything
+but a JSON integer >= 1 with a 400, then runs `factory/bin/job accept <job> <k>`, so the
+script still decides). Accepting
 calls `job feedback` with the accepter as sender. The feedback text is the summary stored
 when it was posted, quoted, plus a reference to the original comment (who, where, when,
 its URL when the source gives one), never the comment's own text. So the person accepts
@@ -389,10 +393,14 @@ exactly what they saw. An accept that can't apply (unknown `k`, a suggestion not
 non-zero exit from the CLI, and changes nothing. No other agent's prompt points at
 `suggestion-<k>-comment.md`. The reference may carry the comment's URL: an agent with web
 tools could follow it to the raw (already public) text, but the accepter vouched for the
-summary, not for that text.
+summary, not for that text. The dashboard's Suggestions section shows outsider-derived
+values (who, where, when, status, the stored summary) escaped, as plain text: the summary
+is never rendered as HTML or markdown, and the comment link is shown only for an
+`http`/`https` URL, with `rel="noopener noreferrer"`.
 
 **Dashboard actions are the operator's, and the scripts still write.** The job dialog
-can approve a spec, send feedback, reject a waiting job and merge a `ready` job's PR.
+can approve a spec, send feedback, reject a waiting job, merge a `ready` job's PR and
+accept a posted suggestion.
 Each button posts to `POST /api/jobs/<job>/<action>`, and the server runs
 `factory/bin/job <action> <job-id>` as an argument list, without a shell; the script's
 stage checks decide, and a refusal comes back as a 409 with its message. Who can act:
