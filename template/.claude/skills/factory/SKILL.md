@@ -56,6 +56,8 @@ worktree           → factory/<job-id> from origin/<base>, indexed by graphskil
 spec-writer        → spec.md (criteria as a list and as Gherkin)
 builder            → commits; the first push opens a draft PR "Closes #<n>" ("Part of #<n>" if rescoped)
 gate (script)      → checks.sh + protected paths + qa-review (+ acceptance UACs when on); FAIL → builder, no reviewers
+                     (the builder's Stop hook runs factory/checks-quick.sh when present, as a fast early
+                     signal; the gate always decides with the full checks.sh)
 reviewers (routed) → parallel, WAIT FOR ALL, start from qa-packet.md; CHANGES → builder
 approver           → APPROVE: sync, gate again, merge (auto_merge) or mark ready for a human
                      ESCALATE: PR ready, decision as PR comment, label factory:needs-human

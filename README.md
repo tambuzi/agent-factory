@@ -170,6 +170,7 @@ bin/agent-factory                 installer: install | doctor | files
 template/                         copied into a project
   factory/config.json             concurrency, rounds, runtimes, routing, integrations, protected paths
   factory/checks.sh               the project's checks (the installer's agent fills it in)
+  factory/checks-quick.sh         optional, not shipped: a faster subset the builder's Stop hook runs instead
   factory/serve.sh                starts the app from a job's worktree for qa-review e2e/API tests
   factory/roles/*.md              ONE source per agent, rendered for both runtimes
   factory/bin/job                 the only writer of job.json; refuses illegal moves

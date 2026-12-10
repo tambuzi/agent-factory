@@ -173,8 +173,14 @@ built from `runtimes.HEADLESS_HOOKS` (a unit test fails when a name in `render.H
 no entry there). Commands are absolute paths into the main checkout's `factory/bin`, so
 they work from a worktree. The builder gets a `Stop` hook running `factory/bin/gate --hook`
 with a 1800-second timeout: when the checks fail it sends the builder back once with the
-log tail (`stop_hook_active` stops a second nudge), and the gate step still decides. Triage
-gets its `PreToolUse` guard (below). Fresh and resumed rounds carry the same hooks.
+log tail (`stop_hook_active` stops a second nudge), and the gate step still decides. The
+hook runs `factory/checks-quick.sh` instead of `checks.sh` when the project provides one
+(present and executable), with `FACTORY_BASE=origin/<base_branch>` so it can pick the
+tests for the files changed since the base. The hook is a fast early signal; the gate
+(normal, merge and between sub-tasks) always decides with the full `checks.sh` and never
+runs the quick script. Both scripts are read from the main checkout, so a branch can't
+change what judges it, and both are in `protected_paths`. Triage gets its `PreToolUse`
+guard (below). Fresh and resumed rounds carry the same hooks.
 
 **Build on the tools, don't copy them.**
 
