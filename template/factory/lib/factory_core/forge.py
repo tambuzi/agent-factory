@@ -98,8 +98,22 @@ class GitHub:
         return json.loads(self._gh("pr", "view", str(n), "--json", field)).get(field)
 
     def find_open(self, branch: str) -> List[Tuple[int, str]]:
-        prs = json.loads(self._gh("pr", "list", "--head", branch, "--state", "open", "--json", "number,url"))
-        return [(p["number"], p["url"]) for p in prs]
+        """Open PRs from `branch` in the base repo itself: not cross-repository, and the head
+        owner is the base repo's owner (the owner in the PR's own URL). A PR without those
+        fields is skipped, so a fork's same-named branch never counts."""
+        prs = json.loads(self._gh("pr", "list", "--head", branch, "--state", "open",
+                                  "--json", "number,url,isCrossRepository,headRepositoryOwner"))
+        return [(p["number"], p["url"]) for p in prs if isinstance(p, dict) and self._own(p)]
+
+    @staticmethod
+    def _own(pr: dict) -> bool:
+        if pr.get("isCrossRepository") is not False:
+            return False
+        owner = pr.get("headRepositoryOwner")
+        login = owner.get("login") if isinstance(owner, dict) else None
+        url = pr.get("url")
+        m = re.match(r"https?://[^/]+/([^/]+)/[^/]+/pull/\d+/?$", url) if isinstance(url, str) else None
+        return isinstance(login, str) and bool(login) and bool(m) and login.lower() == m.group(1).lower()
 
     def exists(self, branch: str) -> bool:
         return bool(self.find_open(branch))
@@ -161,6 +175,11 @@ def user_id(value) -> Optional[int]:
     return value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else None
 
 
+def positive_id(value) -> Optional[int]:
+    """A GitLab project id when `value` is a positive integer (not a bool), else None."""
+    return user_id(value)
+
+
 class GitLab:
     """Merge requests through `glab`. A PR number is the MR's iid, its URL the MR's web_url.
 
@@ -204,8 +223,14 @@ class GitLab:
         return self._json("view", str(n), "-F", "json")
 
     def find_open(self, branch: str) -> List[Tuple[int, str]]:
+        """Opened MRs from `branch` in origin's project itself: source_project_id equals
+        target_project_id (the target is origin, as every call is pinned to it). An MR without
+        both ids is skipped, so a fork's same-named branch never counts."""
         mrs = self._json("list", "--source-branch", branch, "-F", "json") or []
-        return [(m["iid"], m["web_url"]) for m in mrs if m.get("state") == "opened"]
+        return [(m["iid"], m["web_url"]) for m in mrs
+                if isinstance(m, dict) and m.get("state") == "opened"
+                and positive_id(m.get("source_project_id")) is not None
+                and positive_id(m.get("source_project_id")) == positive_id(m.get("target_project_id"))]
 
     def exists(self, branch: str) -> bool:
         return bool(self.find_open(branch))

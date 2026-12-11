@@ -164,6 +164,18 @@ builder opens its PR through `factory/bin/pr`, which takes the branch and base a
 arguments and never loads `job.json`: the driver holds the job's lock while the builder
 runs. `jobs.py` keeps the field names (`pr`, `pr_url`) and says "PR" on both forges.
 
+**A job adopts only a PR/MR from origin's own repository.** Both forges look a PR up by
+its source branch name, and a fork can open a PR from a same-named `factory/NNN-slug`
+branch. So `find_open`, which the build → gate move uses to adopt the job's PR and
+`factory/bin/pr exists` uses to decide whether the builder opens one, keeps only PRs from
+the base repository itself. GitHub: `isCrossRepository` is `false` and
+`headRepositoryOwner.login` equals (case-insensitively) the owner in the PR's own URL,
+which is the base repo `gh` listed. GitLab: `source_project_id` and `target_project_id` are
+the same positive integer; every `glab mr` call is pinned to origin's project, so the
+target is origin. Missing data fails closed: a PR/MR without those fields, or with a wrong
+type in them, is skipped, never adopted and never counted. A same-named branch on a fork
+can't become the job's PR, so the factory never comments on, labels or merges it.
+
 **One role file, two runtimes.** Claude Code subagents and Kiro CLI agents describe the
 same thing in different formats: a prompt, a model, a tool list, MCP servers. Writing
 each role twice guarantees drift. Roles use four abstract tools (`read`, `write`,

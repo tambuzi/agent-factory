@@ -77,7 +77,9 @@ def main(a):
         print(f"https://github.test/o/r/pull/{n}")
     elif a[:2] == ["pr", "list"]:
         head = opt(a, "--head")
-        out([{"number": int(n), "url": f"https://github.test/o/r/pull/{n}"}
+        out([{"number": int(n), "url": f"https://github.test/o/r/pull/{n}",
+              "isCrossRepository": p.get("isCrossRepository", False),
+              "headRepositoryOwner": p.get("headRepositoryOwner", {"login": "o"})}
              for n, p in s["prs"].items() if p["head"] == head and p["state"] == "OPEN"])
     elif a[:2] == ["pr", "view"]:
         key = a[2]
