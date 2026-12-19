@@ -75,7 +75,7 @@ agent-factory install ~/code/my-project --jira https://yourco.atlassian.net   # 
 | Headless, Claude | `factory/bin/run --runtime claude` | `claude -p --agent <role>` |
 | Headless, Kiro | `factory/bin/run --runtime kiro` | `kiro-cli chat --no-interactive --agent factory-<role>` |
 | Kiro IDE chat | `#factory run the factory` | the steering file runs the headless driver |
-| Web view | `factory/bin/dashboard` | board with header totals (running, waiting on you, done today, cost today / total) and cards with a step bar, the running agent's timer and a next-step line for jobs waiting on you + queue of every source + **New task** form + job actions (approve spec, feedback, reject, merge PR via `job merge-pr`, accept a posted suggestion via `job accept`) + a job detail view with a per-job timeline from `events.jsonl`, a live flow view (steps, rounds, what's running now, streamed over SSE) and the job files rendered as readable markdown; light and dark themes, at http://127.0.0.1:8765/ |
+| Web view | `factory/bin/dashboard` | board with header totals (running, waiting on you, done today, cost today / total) and cards with a step bar, the running agent's timer and a next-step line for jobs waiting on you + queue of every source + **New task** form + job actions (approve spec, feedback, reject, merge PR via `job merge-pr`, accept a posted suggestion via `job accept`, answer intake's questions on a `needs-info` job via `job answer`) + a job detail view with a **What's asked** panel above the actions (intake's questions, the spec digest, the approver's question, the blocked build, the failing checks or review findings, the ready summary, each with a link to the full file), a per-job timeline from `events.jsonl`, a live flow view (steps, rounds, what's running now, streamed over SSE) and the job files rendered as readable markdown; light and dark themes, at http://127.0.0.1:8765/ |
 
 All of them use the same scripts and the same files in `factory/jobs/`, so any one can
 resume a job another started. Mix runtimes per role in `config.json`:
@@ -132,7 +132,7 @@ factory/bin/run --background [--poll S] | --status | --stop   detached polling r
 factory/bin/job queue | summary | show <job> | submit | answer <task> | feedback <task> | reject <task>
 factory/bin/job merge-pr <task>        merge a ready job's PR now (merge_method) and mark it merged
 factory/bin/sources status | sync       task sources; sync runs the Jira courier when needed
-factory/bin/dashboard                  web view: queue, New task form, job actions (approve, feedback, reject, merge-pr, accept), live flow view
+factory/bin/dashboard                  web view: queue, New task form, job actions (approve, feedback, reject, merge-pr, accept, answer), What's asked panel, live flow view
 factory/bin/doctor                     tools, forge, runtimes, integrations, rendered agents
 factory/bin/pr exists|open             the builder's PR step on the forge (GitHub PR or GitLab MR)
 factory/bin/render [--check]           roles → .claude/agents + .kiro/agents

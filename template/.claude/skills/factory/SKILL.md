@@ -298,7 +298,9 @@ feature, ask.
   It sends the posted summary as their feedback (spec feedback on `spec-review`, a build
   round on `needs-human`/`ready`); continue at **spec** or **build** as for `job feedback`.
 - **An answer to a `needs-info` question**: relay it to the task's source, verbatim,
-  then `factory/bin/job advance <id> intake` and go to **intake**:
+  then `factory/bin/job advance <id> intake` and go to **intake** (the user can also
+  answer from the dashboard's job dialog with **Send answer**, which runs the same
+  `job answer`; the job then resumes on the next run):
 
   ```bash
   factory/bin/job answer <task> <<'EOF'
