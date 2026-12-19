@@ -470,8 +470,8 @@ is never rendered as HTML or markdown, and the comment link is shown only for an
 `http`/`https` URL, with `rel="noopener noreferrer"`.
 
 **Dashboard actions are the operator's, and the scripts still write.** The job dialog
-can approve a spec, send feedback, reject a waiting job, merge a `ready` job's PR and
-accept a posted suggestion.
+can approve a spec, send feedback, reject a waiting job, merge a `ready` job's PR,
+accept a posted suggestion and answer intake's questions on a `needs-info` job.
 Each button posts to `POST /api/jobs/<job>/<action>`, and the server runs
 `factory/bin/job <action> <job-id>` as an argument list, without a shell; the script's
 stage checks decide, and a refusal comes back as a 409 with its message. Who can act:
@@ -484,8 +484,19 @@ its own host name, is refused), and `Content-Type: application/json`. The same H
 check guards `POST /api/tasks`. The job in the path must match a job id
 (`^[0-9]{3,}-[a-z0-9-]+$`) or a task key (`^[a-z]+:[A-Za-z0-9._-]+$`) before it is used
 at all, and is looked up by reading `job.json` files, never by writing. Request text is
-data: only `feedback` and `reject` read `text`, which goes to the script's stdin and
-ends up in a `feedback-<k>.md`, `spec-feedback-<k>.md` or `rejection.md`. `job merge-pr`
+data: only `feedback`, `reject` and `answer` read `text`, which goes to the script's stdin and
+ends up in a `feedback-<k>.md`, `spec-feedback-<k>.md` or `rejection.md`, or, for `answer`,
+is relayed verbatim to the task's source as the operator's reply. Only the operator can
+send an answer: it passes the same origin, header, Host, JSON and size checks as every
+action. `answer` is the one action whose script doesn't check the stage (`job answer`
+takes a task key, for scripts and chat), so the server does: it reads the job's
+`job.json` directly (no lock) and answers 409 unless the stage is `needs-info`. It then
+runs `factory/bin/job answer <task>` with the task key taken from `job.json`, never from
+the request, and the text on stdin only; other body fields are ignored. The job resumes on the
+next queue pass, as for any trusted reply. The dialog's **What's asked** panel shows the
+section of the job's files the person acts on, picked by stage by pure functions in the
+page; its headings are fixed strings in the code and the file text is escaped by
+`renderMarkdown`, so a job file can't add markup or links that run script. `job merge-pr`
 is the human's merge: only from `ready`, it un-drafts and merges the PR with
 `merge_method`, pinned to `approved_sha` when the job has one, deletes the remote branch
 and moves the job to `merged`; when the forge refuses, it exits non-zero with its reason and leaves the job `ready`, untouched.

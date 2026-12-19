@@ -190,6 +190,14 @@
   .flow .sub-done { border-color: var(--done); color: var(--done); }
   .flow .sub-in-progress { border-color: var(--running); color: var(--running); }
   .flow .sub-todo { color: var(--muted); border-style: dashed; }
+  .asked[hidden] { display: none; }
+  .asked { display: grid; gap: var(--space-3); min-width: 0; }
+  .asked-part { display: grid; gap: var(--space-2); min-width: 0; padding-left: var(--space-3);
+                border-left: 3px solid var(--waiting); }
+  .asked-part h4 { margin: 0; font-size: var(--text-sm); color: var(--ink); overflow-wrap: anywhere; }
+  .asked-part .md { overflow-wrap: anywhere; color: var(--ink); }
+  .asked-part .md > :last-child { margin-bottom: 0; }
+  .asked-part .btn { justify-self: start; }
   .actions { display: grid; gap: var(--space-2); background: var(--waiting-tint); }
   .actions[hidden] { display: none; }
   .actions h3.label { color: var(--waiting); }
@@ -312,6 +320,8 @@
   </header>
   <section class="dlg-section now"><h3 class="label">Running now</h3><div id="dlg-now"></div></section>
   <section class="dlg-section flow"><h3 class="label">Flow</h3><div id="dlg-flow"></div></section>
+  <section class="dlg-section asked" id="dlg-asked" hidden><h3 class="label">What's asked</h3>
+    <div class="asked" id="dlg-asked-list"></div></section>
   <section class="dlg-section actions" id="dlg-actions" hidden>
     <h3 class="label" id="dlg-actlabel"></h3>
     <textarea id="dlg-text" placeholder="Feedback for the factory, or the reason for rejecting"></textarea>
@@ -366,7 +376,7 @@ function nextStep(job) {
     case "spec-review": return "Approve the spec or request changes";
     case "ready": return job.pr ? `Merge PR #${job.pr}` : "Review and merge";
     case "needs-human": return "Read decision.md, then send feedback or reject";
-    case "needs-info": return `Answer the questions on ${job.issue}`;
+    case "needs-info": return "Answer intake's questions";
   }
   return "";
 }
@@ -521,9 +531,12 @@ const ACTIONS = {
   "needs-human": [["Send feedback", "feedback", true, false], ["Reject", "reject", true, true]],
   "ready": [["Merge PR", "merge-pr", false, true], ["Send feedback", "feedback", true, false],
             ["Reject", "reject", true, true]],
+  "needs-info": [["Send answer", "answer", true, false]],
 };
 const STEERABLE = ["spec-review", "needs-human", "ready"];  // the stages `factory/bin/job accept` allows
-const ACTS_ON = {"spec-review": "spec review", "needs-human": "needs a human", "ready": "ready to merge"};
+const ACTS_ON = {"spec-review": "spec review", "needs-human": "needs a human", "ready": "ready to merge",
+                 "needs-info": "intake's questions"};
+const PLACEHOLDER = {"needs-info": "Your answer to intake's questions"};
 let SHOWN = null, BUSY = false;
 function renderActions(job) {
   const box = document.getElementById("dlg-actions"), btns = document.getElementById("dlg-btns");
@@ -538,7 +551,10 @@ function renderActions(job) {
   btns.innerHTML = list.map(([label, action], i) =>
     `<button class="btn${i === 0 && action !== "reject" ? " primary" : action === "reject" ? " danger" : ""}" type="button" data-i="${i}"${BUSY ? " disabled" : ""}>${esc(label)}</button>`).join("");
   btns.onclick = e => { const b = e.target.closest("button"); if (b) act(job, list[Number(b.dataset.i)]); };
-  document.getElementById("dlg-text").hidden = !list.some(a => a[2]);
+  const area = document.getElementById("dlg-text");
+  area.hidden = !list.some(a => a[2]);
+  area.dataset.placeholder = area.dataset.placeholder || area.placeholder;
+  area.placeholder = PLACEHOLDER[job.stage] || area.dataset.placeholder;
   renderSuggestions(job);
 }
 // the Suggestions section: an Accept button on each posted suggestion while the job waits on you
@@ -566,7 +582,7 @@ async function act(job, [label, action, needsText, ask], body) {
   const area = document.getElementById("dlg-text");
   const text = area.value;
   if (needsText && !text.trim()) {
-    say(`${label}: write the ${action === "reject" ? "reason" : "feedback"} first.`);
+    say(`${label}: write the ${({reject: "reason", answer: "answer"})[action] || "feedback"} first.`);
     return;
   }
   const what = job.pr ? `${job.id} (PR #${job.pr})` : job.id;
@@ -884,6 +900,76 @@ function renderMarkdown(text) {
 }
 // ---- markdown:end
 
+// ---- what's asked of the person: the part of the job's files to act on (no DOM, fetch or globals) ----
+// ---- asked:begin
+function askedFiles(job) {
+  const rd = `round-${job.round}`;
+  switch (job.stage) {
+    case "needs-info": return ["intake.md"];
+    case "spec-review": return ["spec.md"];
+    case "needs-human":
+      return ["decision.md", "build.md", `${rd}/checks.md`,
+        ...Object.keys(job.reviews || {}).map(r => `${rd}/review-${r}.md`)];
+    case "ready": return ["decision.md"];
+    default: return [];
+  }
+}
+
+// [{heading, file, text}]: heading is a fixed string, never text from a file; files maps a path to its
+// text and a missing key means the file doesn't exist
+function pickAsked(job, files) {
+  const has = f => typeof files[f] === "string";
+  // like common.section: "## <name>" on its own line, up to the next line starting with "## "
+  const section = (text, name) => {
+    const lines = text.replace(/\r\n?/g, "\n").split("\n");
+    const at = lines.indexOf(`## ${name}`);
+    if (at < 0) return null;
+    let end = at + 1;
+    while (end < lines.length && !lines[end].startsWith("## ")) end++;
+    return lines.slice(at + 1, end).join("\n").trim();
+  };
+  const part = (heading, file, name) => {
+    const s = section(files[file], name);
+    return {heading, file, text: s === null ? files[file] : s};
+  };
+  const rd = `round-${job.round}`;
+  switch (job.stage) {
+    case "needs-info":
+      return has("intake.md") ? [part("Intake's questions (intake.md)", "intake.md", "Questions")] : [];
+    case "spec-review": {
+      if (!has("spec.md")) return [];
+      const summary = section(files["spec.md"], "Summary"), criteria = section(files["spec.md"], "Acceptance criteria");
+      const text = summary === null && criteria === null ? files["spec.md"]
+        : [summary, criteria === null ? null : `**Acceptance criteria**\n\n${criteria.split("```gherkin")[0].trim()}`]
+          .filter(p => p).join("\n\n");
+      return [{heading: "The spec to approve (spec.md)", file: "spec.md", text}];
+    }
+    case "needs-human": {
+      if (!has("decision.md")) return [];
+      const decision = files["decision.md"];
+      if (section(decision, "For the human") !== null)
+        return [part("The approver's question (decision.md)", "decision.md", "For the human")];
+      const why = section(decision, "Why") || "";
+      if (why.startsWith("The builder is blocked") && has("build.md"))
+        return [part("The builder is blocked (build.md)", "build.md", "Summary")];
+      if (why.startsWith("The gate failed") && has(`${rd}/checks.md`))
+        return [part(`The last round's failing checks (${rd}/checks.md)`, `${rd}/checks.md`, "Summary")];
+      if (why.startsWith("Review rounds exhausted")) {
+        const reviews = Object.keys(job.reviews || {}).map(r => [r, `${rd}/review-${r}.md`])
+          .filter(([, f]) => has(f) && files[f].split(/\r?\n/, 1)[0].trim() === "VERDICT: CHANGES")
+          .map(([r, f]) => part(`Review findings: ${r} (${f})`, f, "Findings"));
+        if (reviews.length) return reviews;
+      }
+      return [part("Why it needs you (decision.md)", "decision.md", "Why")];
+    }
+    case "ready":
+      return has("decision.md") ? [part("Ready to merge (decision.md)", "decision.md", "Summary")] : [];
+    default:
+      return [];
+  }
+}
+// ---- asked:end
+
 function renderFlow(f, job) {
   const item = s => `<li class="st-${esc(s.state)}">${esc(s.label)}`
     + (s.detail ? ` <small>${esc(s.detail)}</small>` : "") + ` <small>· ${esc(STATE_TEXT[s.state] || s.state)}</small></li>`;
@@ -1015,6 +1101,26 @@ function startLive(id) {
   };
 }
 
+// the What's asked panel: the part of the job's files the person acts on (see pickAsked), above the actions
+async function renderAsked(job) {
+  const box = document.getElementById("dlg-asked"), list = document.getElementById("dlg-asked-list");
+  const files = {};
+  await Promise.all(askedFiles(job).map(async f => {
+    try {
+      const r = await fetch(`jobs/${encodeURIComponent(job.id)}/${f}?t=${Date.now()}`);
+      if (r.ok) files[f] = await r.text();
+    } catch (e) { /* unreadable: treated as missing */ }
+  }));
+  if (SHOWN !== job.id) return;  // another job was opened meanwhile
+  const parts = pickAsked(job, files);
+  const html = parts.map((p, i) => `<div class="asked-part"><h4>${esc(p.heading)}</h4>
+    <div class="md">${renderMarkdown(p.text)}</div>
+    <button class="btn" type="button" data-i="${i}">Open the full file</button></div>`).join("");
+  box.hidden = !parts.length;
+  if (list.dataset.html !== html) { list.innerHTML = html; list.dataset.html = html; }
+  list.onclick = e => { const b = e.target.closest("button[data-i]"); if (b) show(job.id, parts[Number(b.dataset.i)].file); };
+}
+
 const dlg = document.getElementById("dlg");
 dlg.addEventListener("close", () => { SHOWN = null; say(""); stopLive(); });
 let CURRENT_FILE = "issue.md";
@@ -1022,10 +1128,13 @@ async function show(id, file) {
   const job = JOBS[id];
   const switched = SHOWN !== id;
   if (switched) {
-    for (const el of ["dlg-timeline", "dlg-flow", "dlg-now"]) document.getElementById(el).innerHTML = "";
+    for (const el of ["dlg-timeline", "dlg-flow", "dlg-now", "dlg-asked-list"]) document.getElementById(el).innerHTML = "";
+    document.getElementById("dlg-asked-list").dataset.html = "";
+    document.getElementById("dlg-asked").hidden = true;
   }
   renderHead(job);
   renderActions(job);
+  renderAsked(job);
   if (switched) startLive(id);
   const files = filesFor(job);
   file = file || "issue.md";
@@ -1035,7 +1144,9 @@ async function show(id, file) {
   box.onclick = e => { const b = e.target.closest("button"); if (b && b.dataset.f) show(id, b.dataset.f); };
   const body = document.getElementById("dlg-body");
   const r = await fetch(`jobs/${id}/${file}?t=${Date.now()}`);
-  if (r.ok) body.innerHTML = renderMarkdown(await r.text());
+  const text = r.ok ? await r.text() : null;
+  if (SHOWN !== id || CURRENT_FILE !== file) return;  // another file was opened meanwhile
+  if (text !== null) body.innerHTML = renderMarkdown(text);
   else body.textContent = `${file} doesn't exist yet.`;
   if (!dlg.open) dlg.showModal();
   scheduleLive();

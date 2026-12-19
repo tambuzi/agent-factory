@@ -97,6 +97,7 @@ task (gh / jira / local / cmd, labeled or queued)
 | Background run: `run --background`/`--status`/`--stop` (detached session, `factory/run/run.pid` and `run.log`, one at a time, process-group stop), and `limit_wait_sec` so a polling run waits out a usage limit (1800s by default for a background run) | Done |
 | Sub-task progress: a marked `factory:subtasks` section in the PR body, a comment on the task on each sub-task pass, the current sub-task and the list on the dashboard (titles escaped), and intake's `Suggested sub-tasks:` for the spec writer | Done |
 | GitLab merge requests: a forge layer (`forge`, `gitlab_host`, `auto` from origin's host) with `gh` and `glab` backends, `factory/bin/pr` for the builder, MR notes trusted by user id (operator or Developer+, fails closed), `doctor` forge and `glab auth` lines | Done |
+| Answering intake's questions from the dashboard: a **Send answer** action on `needs-info` jobs posts to `/api/jobs/<job>/answer`, which checks the stage in the server and runs `job answer` with the task key from `job.json`; a **What's asked** panel above the job dialog's actions shows the section to act on per stage (fixed headings, escaped text, a link to the full file) | Done |
 | Only PRs/MRs from origin's own repository are adopted or counted by `factory/bin/pr exists`: GitHub not `isCrossRepository` with the base owner as head owner, GitLab `source_project_id` equal to `target_project_id`; missing fields fail closed | Done |
 
 ## Next, for the team

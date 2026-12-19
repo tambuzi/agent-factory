@@ -111,7 +111,8 @@ Everything goes through the scripts:
   task. **Changes to the spec**: `factory/bin/job feedback <task>` with their words on
   stdin, then run the driver; the spec writer revises it.
 - **Answer a needs-info question**: `factory/bin/job answer <task>` with the answer on
-  stdin, then run the driver for that task.
+  stdin, then run the driver for that task. The user can also answer from the dashboard's
+  job dialog with **Send answer**, which runs the same command.
 - **Reject a waiting job**: `factory/bin/job reject <task>` with the reason on stdin.
 - **Merge a ready job's PR when the user asks**: `factory/bin/job merge-pr <task>`. It
   merges only the approved commit with `merge_method` (`gh pr merge --match-head-commit

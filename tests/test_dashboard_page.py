@@ -137,3 +137,21 @@ def test_both_palettes_reach_aa_contrast():
                     low.append(f"{theme}: --{fg} on --{bg} is {ratio:.2f}")
     assert not low, low
     assert found["light"]["bg"] != found["dark"]["bg"] and found["light"]["ink"] != found["dark"]["ink"]
+
+
+def test_the_whats_asked_panel_uses_only_checked_theme_colours():
+    html = PAGE.read_text()
+    css = html[html.index("<style>"):html.index("</style>")]
+    rules = re.findall(r"^\s*(\.asked[^{]*)\{([^}]*)\}", css, re.M)
+    assert rules and any(sel.strip().startswith(".asked-part h4") for sel, _ in rules), rules
+    found = palettes(html)
+    for selector, body in rules:
+        assert not re.search(r"#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(", body), (selector, body)
+        for prop, value in re.findall(r"([a-z-]+)\s*:\s*([^;]+)", body):
+            if prop == "color" or prop.startswith(("background", "border")):
+                for name in re.findall(r"var\(--([a-z0-9-]+)\)", value):
+                    # text colours the contrast test checks, or the surfaces and lines it checks them on
+                    assert name in TEXT or name in ("bg", "surface", "line"), (selector, prop, name)
+                    assert name in found["light"] and name in found["dark"], (selector, name)
+    assert '<section class="dlg-section asked" id="dlg-asked" hidden>' in html
+    assert html.index('id="dlg-asked"') < html.index('id="dlg-actions"')
