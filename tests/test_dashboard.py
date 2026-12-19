@@ -192,6 +192,92 @@ def test_dashboard_refuses_bad_job_actions(project):
         assert code == 403
 
 
+# ---- answer: intake's questions from the dashboard -----------------------------------
+
+
+def local_needs_info_job(project):
+    project.scene(intake="NEEDS-INFO")
+    key = project.bin("job", "submit", "--title", "Colour picker", input="Add a colour picker.").stdout.strip()
+    project.bin("run", "--task", key)
+    job_id = project.jobs()[0]
+    assert project.job(job_id)["stage"] == "needs-info"
+    project.scene()
+    return key, job_id
+
+
+def gh_needs_info_job(project, n=1):
+    project.scene(intake="NEEDS-INFO")
+    project.add_issue(n)
+    project.bin("run", "--issue", str(n))
+    job_id = [j for j in project.jobs() if project.job(j)["issue"] == f"gh:{n}"][0]
+    assert project.job(job_id)["stage"] == "needs-info"
+    project.scene()
+    return job_id
+
+
+def local_comments(project, key):
+    path = project.root / "factory" / "inbox" / ".state" / f"{key.split(':', 1)[1]}.json"
+    return json.loads(path.read_text())["comments"]
+
+
+def test_dashboard_answers_a_local_tasks_questions(project):
+    key, job_id = local_needs_info_job(project)
+    with dashboard(project) as base:
+        code, res = post(f"{base}/api/jobs/{job_id}/answer", {"text": "Blue"})
+        assert code == 200, res
+        assert res["output"] == f"{key}: answer posted"
+    last = local_comments(project, key)[-1]
+    assert last["body"] == "Blue" and last["trusted"] is True and last["factory"] is False
+    rows = [l.split("\t") for l in project.bin("job", "queue").stdout.splitlines()]
+    assert any(r[0] == "resume" and r[2] == job_id for r in rows), rows
+    assert project.job(job_id)["stage"] == "needs-info"
+
+
+def test_dashboard_answers_a_github_tasks_questions(project):
+    job_id = gh_needs_info_job(project)
+    with dashboard(project) as base:
+        code, res = post(f"{base}/api/jobs/{job_id}/answer", {"text": "Blue", "task": "gh:999"})
+        assert code == 200, res
+    gh = project.gh_state()
+    assert [c["body"] for c in gh["issues"]["1"]["comments"]][-1] == "Blue"
+    assert "999" not in gh["issues"]
+
+
+def test_dashboard_refuses_a_cross_origin_answer(project):
+    key, job_id = local_needs_info_job(project)
+    before = local_comments(project, key)
+    with dashboard(project) as base:
+        for headers in ({"Origin": "http://evil.test"}, {"X-Factory": None}):
+            code, res = post(f"{base}/api/jobs/{job_id}/answer", {"text": "Blue"}, headers)
+            assert code == 403, (headers, res)
+    assert local_comments(project, key) == before
+    assert project.job(job_id)["stage"] == "needs-info"
+
+
+def test_dashboard_refuses_an_answer_in_the_wrong_stage(project):
+    job_id = spec_review_job(project)
+    path = project.root / "factory" / "jobs" / job_id / "job.json"
+    before, comments = path.read_text(), project.gh_state()["issues"]["1"]["comments"]
+    with dashboard(project) as base:
+        code, res = post(f"{base}/api/jobs/{job_id}/answer", {"text": "Blue"})
+        assert code == 409 and res["error"] == f"{job_id} is in spec-review, not needs-info", res
+        code, res = post(f"{base}/api/jobs/{job_id}/answer", {"text": "  "})
+        assert code == 400, res
+    assert path.read_text() == before
+    assert project.gh_state()["issues"]["1"]["comments"] == comments
+
+
+def test_dashboard_refuses_an_empty_answer(project):
+    key, job_id = local_needs_info_job(project)
+    before = local_comments(project, key)
+    with dashboard(project) as base:
+        for body in ({}, {"text": ""}, {"text": "  \n"}, {"text": 5}):
+            code, res = post(f"{base}/api/jobs/{job_id}/answer", body)
+            assert code == 400, (body, res)
+    assert local_comments(project, key) == before
+    assert project.job(job_id)["stage"] == "needs-info"
+
+
 # ---- reads: the loopback Host check, events.jsonl, the page as a static file ---------------
 
 
