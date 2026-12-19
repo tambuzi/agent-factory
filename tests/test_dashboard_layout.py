@@ -1,7 +1,8 @@
 """The dashboard at phone width, in headless Chrome: nothing may overflow the viewport.
 
 The rule: at 360 to 390 px wide, the board, its cards and chips, the tasks-across-sources
-panel and the open job dialog all fit inside the viewport (no horizontal scroll, no element
+panel and the open job dialog (a ready job's, and a needs-info job's with its What's asked panel and
+Send answer action) all fit inside the viewport (no horizontal scroll, no element
 past its right edge), and the header totals sit in a 2x2 grid. The out-of-date banner, when the
 server's code differs from the code on disk, fits too. A failed job action keeps its error in the open
 dialog through the board's refresh. Skips when Chrome or a node
@@ -18,7 +19,7 @@ from pathlib import Path
 
 import pytest
 
-from test_dashboard import dashboard, free_port, ready_job
+from test_dashboard import dashboard, free_port, gh_needs_info_job, ready_job
 
 CHROMES = ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "chrome",
            "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
@@ -26,7 +27,8 @@ CHROMES = ("google-chrome", "google-chrome-stable", "chromium", "chromium-browse
 
 # CDP over node's WebSocket: open the page at each width, then report what sticks out
 CHECK = r"""
-const [ws, url, widths] = [process.argv[1], process.argv[2], JSON.parse(process.argv[3])];
+const [ws, url, widths, extra] = [process.argv[1], process.argv[2], JSON.parse(process.argv[3]),
+                                  JSON.parse(process.argv[4] || "[]")];
 const sock = new WebSocket(ws); let id = 0; const pend = {};
 const send = (method, params = {}, sessionId) => new Promise(r => {
   const i = ++id; pend[i] = r; sock.send(JSON.stringify({id: i, method, params, sessionId})); });
@@ -45,6 +47,20 @@ const MEASURE = `JSON.stringify({scroll: document.documentElement.scrollWidth, w
   suggestions: document.querySelectorAll("#dlg[open] #dlg-sugg:not([hidden]) li").length,
   accepts: document.querySelectorAll("#dlg[open] #dlg-sugg:not([hidden]) button[data-k]").length,
   tasks: document.querySelectorAll("#taskrows tr").length})`;
+// a needs-info job's dialog: the What's asked panel, the action box and the card's next-step line
+const ASKED = id => `JSON.stringify((() => {
+  const box = document.getElementById("dlg-asked"), acts = document.getElementById("dlg-actions");
+  const card = document.querySelector('.card[data-id="${id}"] .next');
+  return {visible: !box.hidden && box.getBoundingClientRect().height > 0,
+          headings: [...box.querySelectorAll(".asked-part h4")].map(h => h.textContent),
+          text: box.querySelector(".asked-part .md") ? box.querySelector(".asked-part .md").textContent : "",
+          opens: box.querySelectorAll(".asked-part button").length,
+          above: !!(box.compareDocumentPosition(acts) & Node.DOCUMENT_POSITION_FOLLOWING),
+          label: document.getElementById("dlg-actlabel").textContent, actsVisible: !acts.hidden,
+          textbox: !document.getElementById("dlg-text").hidden,
+          placeholder: document.getElementById("dlg-text").placeholder,
+          buttons: [...document.querySelectorAll("#dlg-btns button")].map(b => b.textContent),
+          next: card ? card.textContent : null}; })())`;
 sock.onopen = async () => {
   const {result: {targetId}} = await send("Target.createTarget", {url: "about:blank"});
   const {result: {sessionId: s}} = await send("Target.attachToTarget", {targetId, flatten: true});
@@ -58,9 +74,32 @@ sock.onopen = async () => {
          && !document.getElementById("taskpanel").hidden && document.querySelectorAll("#taskrows tr").length > 0`)); i++)
       await sleep(200);
     const board = JSON.parse(await ev(MEASURE));
-    await ev(`document.querySelector(".card").click()`);
+    await ev(`[...document.querySelectorAll(".card")].find(c => !${JSON.stringify(extra)}.includes(c.dataset.id)).click()`);
     await sleep(1000);
-    out[w] = {board, dialog: JSON.parse(await ev(MEASURE))};
+    out[w] = {board, dialog: JSON.parse(await ev(MEASURE)), extra: {}};
+    for (const id of extra) {
+      await ev(`dlg.close()`);
+      await ev(`document.querySelector('.card[data-id="${id}"]').click()`);
+      for (let i = 0; i < 50 && !(await ev(`!document.getElementById("dlg-asked").hidden
+           && /intake\.md/.test(document.getElementById("dlg-asked-list").textContent)`)); i++) await sleep(100);
+      const view = {measure: JSON.parse(await ev(MEASURE)), asked: JSON.parse(await ev(ASKED(id)))};
+      // Send answer with an empty box: a message, no POST
+      await ev(`window.posts = 0; window.realFetch = window.realFetch || window.fetch;
+        window.fetch = (u, o) => { if (o && o.method === "POST") window.posts++; return window.realFetch(u, o); };
+        document.getElementById("dlg-text").value = "";
+        [...document.querySelectorAll("#dlg-btns button")].find(b => b.textContent === "Send answer").click()`);
+      await sleep(300);
+      view.empty = await ev(`JSON.stringify({msg: document.getElementById("dlg-msg").textContent, posts: window.posts})`);
+      // Open the full file: the file view shows it, its button pressed
+      await ev(`document.querySelector("#dlg-asked .asked-part button").click()`);
+      for (let i = 0; i < 50 && !(await ev(`(document.querySelector('#dlg-files button[aria-pressed="true"]') || {}).textContent === "intake.md"
+           && /NEEDS-INFO/.test(document.getElementById("dlg-body").textContent)`)); i++)
+        await sleep(100);
+      view.opened = await ev(`JSON.stringify({pressed: (document.querySelector('#dlg-files button[aria-pressed="true"]') || {}).textContent,
+        body: document.getElementById("dlg-body").textContent})`);
+      view.after = JSON.parse(await ev(MEASURE));
+      out[w].extra[id] = view;
+    }
   }
   process.stdout.write(JSON.stringify(out));
   process.exit(0);
@@ -209,6 +248,11 @@ def test_nothing_overflows_at_phone_width(project):
         {"k": 2, "who": "@mallory", "where": "gh:1", "at": "2026-12-01T10:05:00Z", "url": None,
          "fingerprint": "f2", "status": "not-relevant", "summary": None}]
     path.write_text(json.dumps(job))
+    # a needs-info job whose question is one long unbroken word
+    asking = gh_needs_info_job(project, 3)
+    question = f"Which {long_word * 3} should the importer use?"
+    (project.root / "factory" / "jobs" / asking / "intake.md").write_text(
+        f"DECISION: NEEDS-INFO\nRISK: low\n\n## Questions\n1. {question}\n\n## Notes\nnone\n")
     project.add_issue(2, title=f"Queued task with a long title {long_word} that is not started yet")
     started = start_chrome(browser)
     if started is None:
@@ -216,7 +260,8 @@ def test_nothing_overflows_at_phone_width(project):
     proc, ws, profile = started
     try:
         with dashboard(project) as base:
-            res = subprocess.run([*node, "-e", CHECK, ws, base + "/", json.dumps([360, 375, 390])],
+            res = subprocess.run([*node, "-e", CHECK, ws, base + "/", json.dumps([360, 375, 390]),
+                                  json.dumps([asking])],
                                  capture_output=True, text=True, timeout=120)
         assert res.returncode == 0, res.stderr
         found = json.loads(res.stdout)
@@ -235,6 +280,20 @@ def test_nothing_overflows_at_phone_width(project):
         (l1, t1, w1), (l2, t2, w2), (l3, t3, w3), (l4, t4, w4) = board["totals"]
         assert t1 == t2 < t3 == t4 and l1 == l3 < l2 == l4 and w1 == w3 and w2 == w4, (width, board["totals"])
         assert board["banner"] is None, (width, "no banner on an up-to-date server")
+        view = views["extra"][asking]
+        asked = view["asked"]
+        assert asked["visible"] and asked["above"] and asked["opens"] == 1, (width, asked)
+        assert asked["headings"] == ["Intake's questions (intake.md)"] and question in asked["text"], (width, asked)
+        assert asked["actsVisible"] and asked["textbox"] and asked["buttons"] == ["Send answer"], (width, asked)
+        assert asked["label"] == "Waiting on you: intake's questions", (width, asked)
+        assert asked["placeholder"] == "Your answer to intake's questions", (width, asked)
+        assert asked["next"] == "Answer intake's questions", (width, asked)
+        assert json.loads(view["empty"]) == {"msg": "Send answer: write the answer first.", "posts": 0}, width
+        opened = json.loads(view["opened"])
+        assert opened["pressed"] == "intake.md" and question in opened["body"], (width, opened)
+        for name in ("measure", "after"):
+            assert view[name]["scroll"] <= view[name]["width"] == int(width), (width, name, view[name])
+            assert not view[name]["over"], (width, name, view[name]["over"])
 
 
 def run_in_chrome(project, script, *args, started_server=None):
