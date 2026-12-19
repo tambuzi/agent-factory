@@ -884,6 +884,76 @@ function renderMarkdown(text) {
 }
 // ---- markdown:end
 
+// ---- what's asked of the person: the part of the job's files to act on (no DOM, fetch or globals) ----
+// ---- asked:begin
+function askedFiles(job) {
+  const rd = `round-${job.round}`;
+  switch (job.stage) {
+    case "needs-info": return ["intake.md"];
+    case "spec-review": return ["spec.md"];
+    case "needs-human":
+      return ["decision.md", "build.md", `${rd}/checks.md`,
+        ...Object.keys(job.reviews || {}).map(r => `${rd}/review-${r}.md`)];
+    case "ready": return ["decision.md"];
+    default: return [];
+  }
+}
+
+// [{heading, file, text}]: heading is a fixed string, never text from a file; files maps a path to its
+// text and a missing key means the file doesn't exist
+function pickAsked(job, files) {
+  const has = f => typeof files[f] === "string";
+  // like common.section: "## <name>" on its own line, up to the next line starting with "## "
+  const section = (text, name) => {
+    const lines = text.replace(/\r\n?/g, "\n").split("\n");
+    const at = lines.indexOf(`## ${name}`);
+    if (at < 0) return null;
+    let end = at + 1;
+    while (end < lines.length && !lines[end].startsWith("## ")) end++;
+    return lines.slice(at + 1, end).join("\n").trim();
+  };
+  const part = (heading, file, name) => {
+    const s = section(files[file], name);
+    return {heading, file, text: s === null ? files[file] : s};
+  };
+  const rd = `round-${job.round}`;
+  switch (job.stage) {
+    case "needs-info":
+      return has("intake.md") ? [part("Intake's questions (intake.md)", "intake.md", "Questions")] : [];
+    case "spec-review": {
+      if (!has("spec.md")) return [];
+      const summary = section(files["spec.md"], "Summary"), criteria = section(files["spec.md"], "Acceptance criteria");
+      const text = summary === null && criteria === null ? files["spec.md"]
+        : [summary, criteria === null ? null : `**Acceptance criteria**\n\n${criteria.split("```gherkin")[0].trim()}`]
+          .filter(p => p).join("\n\n");
+      return [{heading: "The spec to approve (spec.md)", file: "spec.md", text}];
+    }
+    case "needs-human": {
+      if (!has("decision.md")) return [];
+      const decision = files["decision.md"];
+      if (section(decision, "For the human") !== null)
+        return [part("The approver's question (decision.md)", "decision.md", "For the human")];
+      const why = section(decision, "Why") || "";
+      if (why.startsWith("The builder is blocked") && has("build.md"))
+        return [part("The builder is blocked (build.md)", "build.md", "Summary")];
+      if (why.startsWith("The gate failed") && has(`${rd}/checks.md`))
+        return [part(`The last round's failing checks (${rd}/checks.md)`, `${rd}/checks.md`, "Summary")];
+      if (why.startsWith("Review rounds exhausted")) {
+        const reviews = Object.keys(job.reviews || {}).map(r => [r, `${rd}/review-${r}.md`])
+          .filter(([, f]) => has(f) && files[f].split(/\r?\n/, 1)[0].trim() === "VERDICT: CHANGES")
+          .map(([r, f]) => part(`Review findings: ${r} (${f})`, f, "Findings"));
+        if (reviews.length) return reviews;
+      }
+      return [part("Why it needs you (decision.md)", "decision.md", "Why")];
+    }
+    case "ready":
+      return has("decision.md") ? [part("Ready to merge (decision.md)", "decision.md", "Summary")] : [];
+    default:
+      return [];
+  }
+}
+// ---- asked:end
+
 function renderFlow(f, job) {
   const item = s => `<li class="st-${esc(s.state)}">${esc(s.label)}`
     + (s.detail ? ` <small>${esc(s.detail)}</small>` : "") + ` <small>· ${esc(STATE_TEXT[s.state] || s.state)}</small></li>`;
